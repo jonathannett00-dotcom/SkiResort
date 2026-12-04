@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#eef2f8">
+  <title>SkiResort</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Startseite -->
+  <section id="start" class="bildschirm aktiv">
+    <canvas id="start-schnee" class="start-schnee"></canvas>
+    <div class="start-karte">
+      <p class="marke-klein">Skigebiete auf echtem Gelände</p>
+      <h1 class="marke">SkiResort</h1>
+      <div class="modi">
+        <button class="modus" data-modus="karriere">
+          <i data-symbol="berg"></i><b>Karriere</b><span>Klein anfangen und wachsen</span>
+        </button>
+        <button class="modus" data-modus="sandbox">
+          <i data-symbol="unendlich"></i><b>Sandkasten</b><span>Unbegrenzt bauen</span>
+        </button>
+        <button class="modus" data-modus="szenarien">
+          <i data-symbol="flagge"></i><b>Szenarien</b><span>Aufgaben an echten Bergen</span>
+        </button>
+      </div>
+      <h2 id="spiele-titel">Deine Skigebiete</h2>
+      <ul id="spielliste" class="spielliste"></ul>
+      <p id="keine-spiele" class="leise" hidden></p>
+    </div>
+  </section>
+
+  <!-- Szenario-Auswahl -->
+  <section id="szenarien" class="bildschirm">
+    <div class="start-karte breit">
+      <button id="szenarien-zurueck" class="zurueck"><i data-symbol="zurueck"></i>Zurück</button>
+      <h2 class="seitentitel">Szenarien</h2>
+      <div id="szenario-liste" class="szenario-liste"></div>
+    </div>
+  </section>
+
+  <!-- Gebietsauswahl: freie Weltkarte -->
+  <section id="auswahl" class="bildschirm">
+    <canvas id="auswahl-karte"></canvas>
+    <div class="auswahl-panel glas">
+      <button id="auswahl-zurueck" class="zurueck"><i data-symbol="zurueck"></i>Zurück</button>
+      <form id="suche" class="suchfeld">
+        <i data-symbol="lupe"></i>
+        <input id="suche-text" type="search" placeholder="Ort oder Berg suchen" autocomplete="off">
+      </form>
+      <div id="vorschlaege" class="chips"></div>
+      <label class="feld">
+        <span class="feld-kopf">Größe <b id="groesse-text">6 km</b></span>
+        <input id="groesse" type="range" min="2000" max="30000" step="500" value="6000">
+      </label>
+      <label class="feld">
+        <span class="feld-kopf">Name</span>
+        <input id="name" type="text" maxlength="40" value="Mein Skigebiet">
+      </label>
+      <button id="hier-bauen" class="gross primaer" disabled>Hier bauen</button>
+      <p id="auswahl-hinweis" class="leise klein"></p>
+    </div>
+    <p class="quelle"><span id="quelle-text"></span> Suche: © OpenStreetMap-Mitwirkende.</p>
+  </section>
+
+  <!-- Laden -->
+  <section id="laden" class="bildschirm">
+    <div class="start-karte schmal">
+      <p class="marke-klein">Gelände wird vermessen</p>
+      <h2 id="laden-text" class="seitentitel"></h2>
+      <div class="balken"><div id="laden-balken"></div></div>
+    </div>
+  </section>
+
+  <!-- Spiel -->
+  <section id="spiel" class="bildschirm">
+    <div class="karten-rahmen">
+      <canvas id="karte"></canvas>
+      <canvas id="karte3d" hidden></canvas>
+      <canvas id="karte3d-overlay" hidden></canvas>
+    </div>
+
+    <header class="glas hud-links">
+      <button id="menue" class="rund" data-tip="Menü" data-symbol="menue"></button>
+      <div class="hud-titel">
+        <b id="spiel-name"></b>
+        <span class="hud-zeile"><span id="datum"></span> · <span id="uhr"></span><i id="wetter" class="wetter"></i></span>
+      </div>
+    </header>
+
+    <div class="glas hud-rechts">
+      <button class="wert" id="geld-box" data-tip="Kontostand – antippen für die Bank"><b id="geld"></b></button>
+      <span class="wert" data-tip="Gäste am Berg"><i data-symbol="gaeste"></i><span id="gaeste"></span></span>
+      <span class="wert" data-tip="Ruf"><i data-symbol="stern"></i><span id="ruf"></span></span>
+      <button id="uebersicht-knopf" class="rund" data-tip="Übersicht" data-symbol="statistik"></button>
+      <button id="ziele-knopf" class="rund" data-tip="Ziele" data-symbol="ziele"></button>
+      <span class="stufe-linie" id="stufe-box"><span id="stufe-fortschritt"></span><span id="stufe" hidden></span></span>
+    </div>
+
+    <nav class="werkzeuge glas" id="werkzeuge">
+      <button data-werkzeug="ansehen" data-tip="Ansehen" data-symbol="ansehen"></button>
+      <span class="strich"></span>
+      <button data-werkzeug="eingang" data-tip="Eingang" data-symbol="eingang"></button>
+      <button data-gruppe="lift" data-tip="Lift" data-symbol="lift"></button>
+      <button data-werkzeug="piste" data-tip="Piste" data-symbol="piste"></button>
+      <button data-gruppe="gebaeude" data-tip="Gebäude" data-symbol="gebaeude"></button>
+      <span class="strich"></span>
+      <button data-werkzeug="abriss" data-tip="Abreißen" data-symbol="abriss"></button>
+    </nav>
+    <div class="ausklapp glas" data-fuer="lift" hidden>
+      <button data-werkzeug="schlepplift"><i data-symbol="schlepplift"></i><span>Schlepplift</span></button>
+      <button data-werkzeug="sessellift"><i data-symbol="sessellift"></i><span>Sessellift</span></button>
+      <button data-werkzeug="gondel"><i data-symbol="gondel"></i><span>Gondel</span></button>
+    </div>
+    <div class="ausklapp glas" data-fuer="gebaeude" hidden>
+      <button data-werkzeug="huette"><i data-symbol="huette"></i><span>Hütte</span></button>
+      <button data-werkzeug="verleih"><i data-symbol="verleih"></i><span>Skiverleih</span></button>
+      <button data-werkzeug="skischule"><i data-symbol="skischule"></i><span>Skischule</span></button>
+      <button data-werkzeug="parkhaus"><i data-symbol="parkhaus"></i><span>Parkhaus</span></button>
+    </div>
+
+    <div class="steuerung glas" id="steuerung">
+      <span class="tempo">
+        <button data-tempo="0" data-tip="Pause (Leertaste)" data-symbol="pause"></button>
+        <button data-tempo="1" data-tip="Normal" data-symbol="play"></button>
+        <button data-tempo="4" data-tip="Schnell" data-symbol="schnell"></button>
+        <button data-tempo="16" data-tip="Sehr schnell" data-symbol="sehrSchnell"></button>
+      </span>
+      <span class="strich"></span>
+      <label class="regler" id="ansicht-regler-box" data-tip="Stufenlos von der Karte bis 3D">
+        <i data-symbol="karte"></i><input type="range" id="ansicht-regler" min="0" max="100" value="100" aria-label="Karte bis 3D"><i data-symbol="berg"></i>
+      </label>
+      <span class="kamera-knoepfe" id="kamera-knoepfe" hidden>
+        <button data-kamera="links" data-tip="Nach links drehen" data-symbol="drehenLinks"></button>
+        <button data-kamera="rechts" data-tip="Nach rechts drehen" data-symbol="drehenRechts"></button>
+        <button data-kamera="iso" data-tip="Isometrisch" data-symbol="iso"></button>
+      </span>
+      <button id="einpassen" data-tip="Ganzes Gebiet" data-symbol="zentrieren"></button>
+    </div>
+
+    <div id="ticker" class="ticker glas" role="status" hidden><span id="ticker-text"></span></div>
+
+    <div id="tutorial" class="tutorial glas" hidden>
+      <span id="tutorial-schritt" class="leise klein"></span>
+      <p id="tutorial-text"></p>
+      <button id="tutorial-weg" class="text-knopf">Überspringen</button>
+    </div>
+
+    <aside class="seite glas" id="seite" hidden>
+      <button class="griff" id="griff" aria-label="Auf- oder zuklappen"></button>
+      <div id="info"></div>
+    </aside>
+    <div id="meldung" class="meldung" role="status"></div>
+  </section>
+
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+
+  <!-- Dialoge -->
+  <dialog id="bericht"></dialog>
+  <dialog id="ziele"></dialog>
+  <dialog id="bank"></dialog>
+  <dialog id="hinweis-dialog"></dialog>
+  <dialog id="uebersicht">
+    <h2>Übersicht</h2>
+    <label class="feld">
+      <span class="feld-kopf">Tageskarte <b id="preis-text"></b></span>
+      <input id="preis" type="range" min="15" max="95" step="1">
+    </label>
+    <div id="statistik"></div>
+    <button class="gross" data-schliessen>Schließen</button>
+  </dialog>
+  <dialog id="menue-dialog">
+    <h2>Menü</h2>
+    <div class="schalter">
+      <label><span>Töne</span><input type="checkbox" id="opt-ton" class="kippschalter"></label>
+      <label><span>Miniatur-Look</span><input type="checkbox" id="opt-tilt" class="kippschalter"></label>
+      <label><span>Tageslicht</span><input type="checkbox" id="opt-licht" class="kippschalter"></label>
+      <label><span>Wetter</span><input type="checkbox" id="opt-wetter" class="kippschalter"></label>
+      <label><span>Höhenlinien</span><input type="checkbox" id="opt-linien" class="kippschalter"></label>
+    </div>
+    <div class="menue-liste">
+      <button id="bank-knopf"><i data-symbol="bank"></i>Bank</button>
+      <button id="m-speichern"><i data-symbol="speichern"></i>Speichern</button>
+      <button id="m-hilfe"><i data-symbol="hilfe"></i>Anleitung</button>
+      <button id="m-uebersicht"><i data-symbol="tuer"></i>Zur Startseite</button>
+    </div>
+    <button id="m-schliessen" class="gross primaer">Weiterspielen</button>
+    <p id="version" class="leise klein version"></p>
+  </dialog>
+  <dialog id="hilfe">
+    <h2>So spielst du</h2>
+    <ol class="anleitung">
+      <li><b>Eingang</b> ins Tal setzen. Hier kommen die Gäste an.</li>
+      <li><b>Lift</b> bauen: Tal- und Bergstation antippen.</li>
+      <li><b>Piste</b> mit Finger oder Maus von oben nach unten ziehen. Die Farbe folgt dem echten Gefälle.</li>
+      <li><b>Gebäude</b> bringen Einnahmen, ein Parkhaus mehr Gäste.</li>
+      <li><b>Lifte aufrüsten</b>, wenn die Schlangen lang werden.</li>
+    </ol>
+    <p class="leise klein">Ziehen verschiebt, beim Pistenzeichnen mit zwei Fingern oder der mittleren Maustaste. Mausrad oder zwei Finger zoomen, rechte Maustaste dreht. Der Regler unten wechselt stufenlos zwischen Karte und 3D. Leertaste pausiert.</p>
+    <button class="gross primaer" data-schliessen>Los geht's</button>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
