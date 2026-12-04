@@ -80,32 +80,43 @@
 
   <!-- Spiel -->
   <section id="spiel" class="bildschirm">
-    <header class="leiste">
-      <button id="menue" class="klein" data-tip="Menü und Einstellungen">☰</button>
-      <b id="spiel-name"></b>
-      <span class="wert" id="geld-box" data-tip="Kontostand. Einnahmen des Tages werden abends gebucht.">💶 <b id="geld"></b></span>
-      <span class="wert" data-tip="Datum">📅 <span id="datum"></span></span>
-      <span class="wert" data-tip="Uhrzeit">🕒 <span id="uhr"></span></span>
-      <span class="wert" id="wetter" data-tip="Wetter heute"></span>
-      <span class="wert" data-tip="Gäste am Berg / heute erwartet">👥 <span id="gaeste"></span></span>
-      <span class="wert" data-tip="Ruf: Er steigt mit zufriedenen Gästen und lockt mehr Besucher an.">⭐ <span id="ruf"></span></span>
+    <!-- Schwebende Glas-Leisten über der Karte -->
+    <header class="leiste glas hud-links">
+      <button id="menue" class="rund" data-tip="Menü und Einstellungen">☰</button>
+      <div class="hud-titel">
+        <b id="spiel-name"></b>
+        <span class="hud-zeile">
+          <span class="wert" data-tip="Datum"><span id="datum"></span></span>
+          <span class="trenner">·</span>
+          <span class="wert" data-tip="Uhrzeit"><span id="uhr"></span></span>
+          <span class="trenner">·</span>
+          <span class="wert" id="wetter" data-tip="Wetter heute"></span>
+        </span>
+      </div>
+    </header>
+    <div class="glas hud-rechts">
+      <span class="wert geld" id="geld-box" data-tip="Kontostand. Einnahmen des Tages werden abends gebucht."><i class="kreis gruen">€</i><b id="geld"></b></span>
+      <span class="wert" data-tip="Gäste am Berg / heute erwartet"><i class="kreis blau">👥</i><span id="gaeste"></span></span>
+      <span class="wert" data-tip="Ruf: Er steigt mit zufriedenen Gästen und lockt mehr Besucher an."><i class="kreis gelb">★</i><span id="ruf"></span></span>
       <span class="wert stufe" id="stufe-box" data-tip="Stufe: Mehr Gäste insgesamt schalten neue Anlagen frei.">
         <span id="stufe"></span><span class="stufe-balken"><span id="stufe-fortschritt"></span></span>
       </span>
       <span class="aktionen">
-        <button id="ziele-knopf" class="klein" data-tip="Ziele und Erfolge">🏆</button>
-        <button id="bank-knopf" class="klein" data-tip="Bank: Kredit aufnehmen oder tilgen">🏦</button>
-        <button id="einpassen" class="klein" data-tip="Ganzes Gebiet zeigen">🎯</button>
-        <button id="ansicht-knopf" class="klein" data-tip="Zwischen Karte (2D) und 3D-Ansicht wechseln">3D</button>
+        <button id="ziele-knopf" class="rund" data-tip="Ziele und Erfolge">🏆</button>
+        <button id="bank-knopf" class="rund" data-tip="Bank: Kredit aufnehmen oder tilgen">🏦</button>
       </span>
-      <span class="tempo">
-        <button data-tempo="0" data-tip="Pause (Leertaste)">⏸</button>
-        <button data-tempo="1" data-tip="Normal">▶</button>
-        <button data-tempo="4" data-tip="Schnell">⏩</button>
-        <button data-tempo="16" data-tip="Sehr schnell">⏭</button>
-      </span>
-    </header>
-    <nav class="werkzeuge" id="werkzeuge">
+    </div>
+    <div class="karten-rahmen">
+      <canvas id="karte"></canvas>
+      <canvas id="karte3d" hidden></canvas>
+      <canvas id="karte3d-overlay" hidden></canvas>
+      <div id="tutorial" class="tutorial" hidden>
+        <p id="tutorial-text"></p>
+        <div class="zeile"><span id="tutorial-schritt" class="leise"></span>
+          <button id="tutorial-weg" class="klein">Überspringen</button></div>
+      </div>
+    </div>
+    <nav class="werkzeuge glas" id="werkzeuge">
       <button data-werkzeug="ansehen" data-tip="Ansehen: Anlagen antippen für Details">✋<span>Ansehen</span></button>
       <button data-werkzeug="eingang" data-tip="Eingang mit Parkplatz ins Tal setzen">🅿️<span>Eingang</span></button>
       <button data-werkzeug="schlepplift" data-tip="Schlepplift: günstig, kurz, 900 Personen/h">🪝<span>Schlepplift</span></button>
@@ -118,24 +129,30 @@
       <button data-werkzeug="parkhaus" data-tip="Parkhaus am Eingang: mehr Gäste">🏢<span>Parkhaus</span></button>
       <button data-werkzeug="abriss" data-tip="Abreißen: 30 % der Kosten zurück">🗑️<span>Abreißen</span></button>
     </nav>
-    <div class="karten-rahmen">
-      <canvas id="karte"></canvas>
-      <canvas id="karte3d" hidden></canvas>
-      <canvas id="karte3d-overlay" hidden></canvas>
-      <div class="kamera-knoepfe" id="kamera-knoepfe" hidden>
+    <div class="steuerung glas" id="steuerung">
+      <span class="tempo">
+        <button data-tempo="0" data-tip="Pause (Leertaste)">⏸</button>
+        <button data-tempo="1" data-tip="Normal">▶</button>
+        <button data-tempo="4" data-tip="Schnell">⏩</button>
+        <button data-tempo="16" data-tip="Sehr schnell">⏭</button>
+      </span>
+      <span class="trennstrich"></span>
+      <button id="ansicht-knopf" data-tip="Zwischen Karte (2D) und 3D-Ansicht wechseln">3D</button>
+      <span class="kamera-knoepfe" id="kamera-knoepfe" hidden>
         <button data-kamera="links" data-tip="Nach links drehen">⟲</button>
         <button data-kamera="rechts" data-tip="Nach rechts drehen">⟳</button>
         <button data-kamera="hoch" data-tip="Steiler von oben">⤒</button>
         <button data-kamera="flach" data-tip="Flacher, mehr Panorama">⤓</button>
         <button data-kamera="iso" data-tip="Isometrische Ansicht an/aus">ISO</button>
-      </div>
-      <div id="tutorial" class="tutorial" hidden>
-        <p id="tutorial-text"></p>
-        <div class="zeile"><span id="tutorial-schritt" class="leise"></span>
-          <button id="tutorial-weg" class="klein">Überspringen</button></div>
-      </div>
+      </span>
+      <span class="trennstrich"></span>
+      <button id="zoom-raus" data-tip="Herauszoomen">−</button>
+      <button id="zoom-rein" data-tip="Hineinzoomen">+</button>
+      <button id="einpassen" data-tip="Ganzes Gebiet zeigen">⌖</button>
+      <button id="ton-knopf" data-tip="Töne an/aus">🔊</button>
     </div>
-    <aside class="seite" id="seite">
+    <div id="ticker" class="ticker glas" role="status" hidden><i class="kreis blau">i</i><span id="ticker-text"></span></div>
+    <aside class="seite glas" id="seite">
       <button class="griff" id="griff" aria-label="Bereich auf- oder zuklappen"></button>
       <div id="info"></div>
       <div class="kasten">

@@ -5,7 +5,7 @@ import {
   einrasten, erwarteteGaeste, tagesKosten, pistenKm, datumText, euro, LIFT_TYPEN, GEBAEUDE, WETTER,
   ABRISS_ERSTATTUNG, SAISON_TAGE, knotenById, stufe, stufenFortschritt, STUFEN, FREISCHALTUNG, freigeschaltet,
   istSandbox, aufruestVorschau, ruesteAuf, nimmKredit, tilgeKredit, kreditRahmen, KREDIT_ZINS_TAG, offlineErtrag,
-  parkplaetze, PISTE_PFLEGE_PRO_METER,
+  parkplaetze, PISTE_PFLEGE_PRO_METER, parkplatzVoll,
 } from './game.js';
 import { starteTag, schritt, beendeTag, aktualisiereNetz, uhrzeit, anzahlAufDemBerg } from './sim.js';
 import { SCHWIERIGKEITEN } from './terrain.js';
@@ -52,7 +52,7 @@ function zeigeDialog(id, html) {
 // ---------- Einstellungen ----------
 
 const OPTIONEN_KEY = 'skiresort:optionen';
-const optionen = { tiltShift: false, tageslicht: true, wetter: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
+const optionen = { tiltShift: true, tageslicht: true, wetter: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
 
 function speichereOptionen() {
   localStorage.setItem(OPTIONEN_KEY, JSON.stringify(optionen));
@@ -359,7 +359,7 @@ async function starteSpiel(state, neu) {
   };
   zeige('spiel');
   zeichner.setzeGelaende(gel);
-  wechsleAnsicht(localStorage.getItem('skiresort:ansicht') === '3d');
+  wechsleAnsicht(localStorage.getItem('skiresort:ansicht') !== '2d');
   if (ansicht === ansicht3d) ansicht3d.setzeGelaende(gel);
   $('spiel-name').textContent = state.name;
   $('preis').value = state.preis;
@@ -1066,7 +1066,54 @@ function aktualisiereLeiste() {
   $('stufe').textContent = `Stufe ${stufe(state)}`;
   $('stufe-fortschritt').style.width = `${stufenFortschritt(state) * 100}%`;
   $('bank-knopf').hidden = istSandbox(state);
+  aktualisiereTicker();
 }
+
+/** Hinweis-Pille unten: ein kurzer, passender Tipp zum aktuellen Stand. */
+function tickerText() {
+  const { state, tag } = spiel;
+  if (!$('tutorial').hidden) return '';
+  if (state.eingang === null) return 'Setze zuerst einen Eingang mit Parkplatz ins Tal.';
+  if (!state.lifte.length) return 'Baue einen Lift vom Eingang den Berg hinauf.';
+  if (!state.pisten.length) return 'Zeichne eine Piste von der Bergstation zurück ins Tal.';
+  if (!state.pisten.some((p) => p.schwierigkeit === 'blau')) return 'Anfänger brauchen eine blaue Piste mit wenig Gefälle.';
+  if (tag) {
+    for (const l of state.lifte) {
+      const n = (tag.schlangen.get(`${l.id}:1`)?.length || 0);
+      if ((n * 3600) / LIFT_TYPEN[l.typ].kapazitaet > 20 * 60) return `Lange Schlange am ${l.name}. Rüste ihn auf oder baue einen zweiten Lift.`;
+    }
+  }
+  if (parkplatzVoll(state) && !istSandbox(state)) return 'Der Parkplatz ist voll. Ein Parkhaus lässt mehr Gäste herein.';
+  if (!tag && spiel.tempo === 0) return 'Drücke ▶, um den Skitag zu starten.';
+  return '';
+}
+
+function aktualisiereTicker() {
+  const jetzt = performance.now();
+  if (jetzt - (aktualisiereTicker.zuletzt || 0) < 1000) return;
+  aktualisiereTicker.zuletzt = jetzt;
+  const text = tickerText();
+  if ($('ticker-text').textContent !== text) $('ticker-text').textContent = text;
+  $('ticker').hidden = !text;
+}
+
+$('zoom-rein').addEventListener('click', () => {
+  klang.klick();
+  ansicht.zoomeWeich(1.4, karte.clientWidth / 2, karte.clientHeight / 2);
+});
+$('zoom-raus').addEventListener('click', () => {
+  klang.klick();
+  ansicht.zoomeWeich(1 / 1.4, karte.clientWidth / 2, karte.clientHeight / 2);
+});
+function zeigeTonKnopf() {
+  $('ton-knopf').textContent = tonAn() ? '🔊' : '🔇';
+}
+$('ton-knopf').addEventListener('click', () => {
+  setzeTon(!tonAn());
+  zeigeTonKnopf();
+  klang.klick();
+});
+zeigeTonKnopf();
 
 function tagesende() {
   const { state, tag } = spiel;
@@ -1130,7 +1177,10 @@ for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'],
     speichereOptionen();
   });
 }
-$('opt-ton').addEventListener('change', () => setzeTon($('opt-ton').checked));
+$('opt-ton').addEventListener('change', () => {
+  setzeTon($('opt-ton').checked);
+  zeigeTonKnopf();
+});
 $('m-schliessen').addEventListener('click', () => $('menue-dialog').close());
 $('m-speichern').addEventListener('click', () => {
   spiel.state.zuletzt = Date.now();

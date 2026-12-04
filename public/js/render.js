@@ -243,8 +243,7 @@ export class Zeichner {
     }
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#26323f';
-    ctx.fillRect(0, 0, w, h);
+    ctx.clearRect(0, 0, w, h);
     if (!this.gel) return;
     const g = this.gel.groesse;
     // Wackeln nach Abriss: Kamera kurz versetzen.

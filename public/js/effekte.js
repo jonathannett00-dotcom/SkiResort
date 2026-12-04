@@ -204,6 +204,7 @@ export function tiltShift(ctx, canvas, dpr) {
       ctx.beginPath();
       ctx.rect(0, y, w, hoehe + 1);
       ctx.clip();
+      ctx.clearRect(0, y, w, hoehe + 1);
       ctx.drawImage(p, 0, 0);
       ctx.restore();
     }

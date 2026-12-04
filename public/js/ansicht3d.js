@@ -2,7 +2,8 @@
 // freie Kamera (Drehen, Kippen, Zoomen), Iso-Ansicht, Tageslicht, Nebel und Tilt-Shift.
 // Bietet dieselbe Schnittstelle wie der 2D-Zeichner, damit die Oberfläche beide nutzen kann.
 
-import { hoeheBei, SCHWIERIGKEITEN, abtasten } from './terrain.js';
+import { hoeheBei, neigungBei, SCHWIERIGKEITEN, abtasten } from './terrain.js';
+import { findeGipfel } from './gipfel.js';
 import { LIFT_TYPEN, GEBAEUDE, knotenById } from './game.js';
 import { gastPosition, TAG_DAUER } from './sim.js';
 import { Effekte, easing } from './effekte.js';
@@ -67,7 +68,18 @@ void main() {
   float d = max(dot(normalize(vNormale), uLicht), 0.0);
   vec3 farbe = vFarbe * (uUmgebung + uLichtFarbe * d);
   float nebel = 1.0 - exp(-pow(vAbstand * uNebelDichte, 2.0));
-  gl_FragColor = vec4(mix(farbe, uNebel, clamp(nebel, 0.0, 0.85)), 1.0);
+  gl_FragColor = vec4(mix(farbe, uNebel, clamp(nebel, 0.0, 0.6)), 1.0);
+}`;
+// Weicher Schatten unter dem Gelände-Block
+const VS_SCHATTEN = `
+attribute vec3 aPos; attribute vec2 aUv; uniform mat4 uMVP; varying vec2 vUv;
+void main() { vUv = aUv; gl_Position = uMVP * vec4(aPos, 1.0); }`;
+const FS_SCHATTEN = `
+precision mediump float; varying vec2 vUv; uniform float uRand;
+void main() {
+  vec2 d = max(abs(vUv - 0.5) - (0.5 - uRand), 0.0) / uRand;
+  float a = 1.0 - smoothstep(0.0, 1.0, length(d));
+  gl_FragColor = vec4(0.32, 0.38, 0.55, a * 0.45);
 }`;
 const VS_EINFACH = `
 attribute vec3 aPos; attribute vec3 aFarbe; attribute float aGroesse;
@@ -101,7 +113,7 @@ void main() {
   vec4 farbe = summe / gewicht;
   // Etwas mehr Sättigung: Miniatur-Look
   float grau = dot(farbe.rgb, vec3(0.299, 0.587, 0.114));
-  gl_FragColor = vec4(mix(vec3(grau), farbe.rgb, 1.0 + 0.25 * uStaerke), 1.0);
+  gl_FragColor = vec4(mix(vec3(grau), farbe.rgb, 1.0 + 0.12 * uStaerke), farbe.a);
 }`;
 
 function programm(gl, vs, fs) {
@@ -168,7 +180,7 @@ export class Ansicht3D {
     this.canvas = canvas;
     this.overlay = overlay;
     this.octx = overlay.getContext('2d');
-    const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false });
     if (!gl) throw new Error('WebGL wird von diesem Gerät nicht unterstützt.');
     this.gl = gl;
     this.licht = programm(gl, VS_LICHT, FS_LICHT);
@@ -178,6 +190,9 @@ export class Ansicht3D {
     this.anlagenNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
     this.linienNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.punkteNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.baumNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.schattenNetz = new Netz(gl, [['aPos', 3], ['aUv', 2]]);
+    this.schatten = programm(gl, VS_SCHATTEN, FS_SCHATTEN);
     this.bildNetz = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bildNetz);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
@@ -199,47 +214,102 @@ export class Ansicht3D {
     this.effekte = new Effekte();
     this.anlagenSchluessel = '';
     const g = gel.groesse;
-    const n = Math.min(gel.n, 129);
+    const n = Math.min(gel.n, 161);
     const s = g / (n - 1);
     const H = (x, y) => (hoeheBei(gel, x, y) - gel.min) * UEBERHOEHUNG;
-    const daten = [];
-    const punkt = (x, y) => [x - g / 2, H(x, y), y - g / 2];
-    for (let j = 0; j < n - 1; j++) {
-      for (let i = 0; i < n - 1; i++) {
-        const x = i * s;
-        const y = j * s;
-        const a = punkt(x, y);
-        const b = punkt(x + s, y);
-        const c = punkt(x, y + s);
-        const d = punkt(x + s, y + s);
-        // Diagonale abwechselnd, damit es nicht gestreift aussieht
-        const tris = (i + j) % 2 ? [[a, c, b], [b, c, d]] : [[a, c, d], [a, d, b]];
-        for (const t of tris) {
-          const normale = v3.norm(v3.cross(v3.sub(t[1], t[0]), v3.sub(t[2], t[0])));
-          const mx = (t[0][0] + t[1][0] + t[2][0]) / 3 + g / 2;
-          const mz = (t[0][2] + t[1][2] + t[2][2]) / 3 + g / 2;
-          const farbe = this.bodenFarbe(mx, mz, normale);
-          for (const p of t) daten.push(p[0], p[1], p[2], normale[0], normale[1], normale[2], farbe[0], farbe[1], farbe[2]);
-        }
+    // Weiche Schattierung: Normalen pro Rasterpunkt
+    const hoehen = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hoehen[j * n + i] = H(i * s, j * s);
+    const hp = (i, j) => hoehen[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
+    const normalen = new Float32Array(n * n * 3);
+    const farben = new Float32Array(n * n * 3);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const nn = v3.norm([hp(i - 1, j) - hp(i + 1, j), 2 * s, hp(i, j - 1) - hp(i, j + 1)]);
+        normalen.set(nn, (j * n + i) * 3);
+        farben.set(this.bodenFarbe(i * s, j * s, nn), (j * n + i) * 3);
       }
     }
+    const daten = [];
+    const ecke = (i, j) => {
+      const k = j * n + i;
+      daten.push(i * s - g / 2, hoehen[k], j * s - g / 2, normalen[k * 3], normalen[k * 3 + 1], normalen[k * 3 + 2], farben[k * 3], farben[k * 3 + 1], farben[k * 3 + 2]);
+    };
+    for (let j = 0; j < n - 1; j++) {
+      for (let i = 0; i < n - 1; i++) {
+        ecke(i, j); ecke(i, j + 1); ecke(i + 1, j);
+        ecke(i + 1, j); ecke(i, j + 1); ecke(i + 1, j + 1);
+      }
+    }
+    // Seitenwände: Das Gebiet steht wie ein Diorama auf einem Sockel.
+    this.sockel = -Math.max(40, (gel.max - gel.min) * UEBERHOEHUNG * 0.06);
+    const wand = [0.9, 0.92, 0.98];
+    const kante = (liste, normale) => {
+      for (let k = 0; k < liste.length - 1; k++) {
+        const [x1, z1, h1] = liste[k];
+        const [x2, z2, h2] = liste[k + 1];
+        const a = [x1 - g / 2, h1, z1 - g / 2];
+        const b = [x2 - g / 2, h2, z2 - g / 2];
+        const c = [x1 - g / 2, this.sockel, z1 - g / 2];
+        const d = [x2 - g / 2, this.sockel, z2 - g / 2];
+        for (const p of [a, c, b, b, c, d]) daten.push(...p, ...normale, ...wand);
+      }
+    };
+    const rand = (f) => Array.from({ length: n }, (_, k) => f(k));
+    kante(rand((k) => [k * s, 0, hp(k, 0)]), [0, 0.2, -1]);
+    kante(rand((k) => [g, k * s, hp(n - 1, k)]), [1, 0.2, 0]);
+    kante(rand((k) => [g - k * s, g, hp(n - 1 - k, n - 1)]), [0, 0.2, 1]);
+    kante(rand((k) => [0, g - k * s, hp(0, n - 1 - k)]), [-1, 0.2, 0]);
     this.gelaendeNetz.setze(daten);
-    this.kamera = { x: 0, z: 0, gier: 0.7, neigung: 0.62, abstand: g * 1.25, ortho: false };
+
+    // Bäume als kleine dunkle Tupfen
+    const baeume = [];
+    const abstandB = Math.max(26, g / 150);
+    for (let y = abstandB / 2; y < g; y += abstandB) {
+      for (let x = abstandB / 2; x < g; x += abstandB) {
+        const jx = x + (zufall(Math.floor(x), Math.floor(y)) - 0.5) * abstandB * 0.9;
+        const jy = y + (zufall(Math.floor(y), Math.floor(x)) - 0.5) * abstandB * 0.9;
+        if (!this.istWald(jx, jy)) continue;
+        if (zufall(Math.floor(jx * 3), Math.floor(jy * 7)) > this.walddichte(jx, jy)) continue;
+        const t = zufall(Math.floor(jx), Math.floor(jy * 2));
+        baeume.push(jx - g / 2, H(jx, jy) + 4, jy - g / 2, 0.24 + t * 0.1, 0.42 + t * 0.08, 0.44 + t * 0.06, 2.6 + t * 1.4);
+      }
+    }
+    this.baumNetz.setze(baeume);
+
+    // Schatten-Fläche unter dem Sockel
+    const r = g * 0.62;
+    const y0 = this.sockel - 2;
+    this.schattenNetz.setze([
+      -r, y0, -r, 0, 0, r, y0, -r, 1, 0, -r, y0, r, 0, 1,
+      r, y0, -r, 1, 0, r, y0, r, 1, 1, -r, y0, r, 0, 1,
+    ]);
+    this.kamera = { x: 0, z: 0, gier: 0.35, neigung: 0.72, abstand: g * 1.7, ortho: false };
     this.flug = null;
+    this.gipfel = findeGipfel(gel);
+  }
+
+  walddichte(x, y) {
+    const h = hoeheBei(this.gel, x, y);
+    return Math.max(0, Math.min(1, (BAUMGRENZE - h) / 300)) * 0.6 + 0.12;
+  }
+
+  istWald(x, y) {
+    const gel = this.gel;
+    const h = hoeheBei(gel, x, y);
+    const flecken = wertRauschen(x / 320, y / 320) * 0.8 + wertRauschen(x / 90, y / 90) * 0.2;
+    const grenze = BAUMGRENZE + (flecken - 0.5) * 240;
+    return h < grenze && neigungBei(gel, x, y) < 70 && flecken < 0.52;
   }
 
   bodenFarbe(x, y, normale) {
-    const gel = this.gel;
-    const h = hoeheBei(gel, x, y);
-    const neigung = Math.hypot(normale[0], normale[2]) / Math.max(0.05, normale[1]) * 100;
-    const rausch = zufall(Math.floor(x / 40), Math.floor(y / 40));
-    const flecken = wertRauschen(x / 320, y / 320) * 0.8 + wertRauschen(x / 90, y / 90) * 0.12 + rausch * 0.08;
-    if (neigung > 95) return [0.6, 0.62, 0.66].map((c) => c + rausch * 0.06);
-    const grenze = BAUMGRENZE + (flecken - 0.5) * 220;
-    if (h < grenze && neigung < 80 && flecken < 0.3 + Math.min(1, (grenze - h) / 220) * 0.32) {
-      return [0.33 + rausch * 0.05, 0.52 + rausch * 0.06, 0.42 + rausch * 0.04];
-    }
-    return [0.95, 0.97, 1.0].map((c) => c - rausch * 0.03);
+    // Pastell-Winter: weißer Schnee, steile Hänge leicht bläulich, Wald etwas grünlich-grau.
+    const steil = Math.min(1, Math.hypot(normale[0], normale[2]) / Math.max(0.05, normale[1]) / 1.2);
+    let f = [0.97, 0.98, 1.0];
+    if (this.istWald(x, y)) f = [0.9, 0.94, 0.95];
+    const blau = [0.82, 0.86, 0.96];
+    const t = steil * 0.5;
+    return f.map((c, k) => c * (1 - t) + blau[k] * t);
   }
 
   hoehe3d(x, y) {
@@ -280,8 +350,8 @@ export class Ansicht3D {
 
     // Pisten als Bänder auf dem Gelände
     for (const p of state.pisten) {
-      const farbe = hexZuRgb(SCHWIERIGKEITEN[p.schwierigkeit].farbe).map((c) => c * 0.75 + 0.25);
-      this.band(daten, p.punkte, 34, farbe, 1.2);
+      // Präparierte Spur: leicht heller als der Schnee drumherum
+      this.band(daten, p.punkte, 40, [1, 1, 1], 0.8);
     }
     // Lifte: Seil, Stützen, Stationen
     for (const l of state.lifte) {
@@ -289,7 +359,7 @@ export class Ansicht3D {
       const b = knotenById(state, l.nach);
       if (!a || !b) continue;
       const t = LIFT_TYPEN[l.typ];
-      const farbe = hexZuRgb(t.farbe);
+      const farbe = hexZuRgb(t.farbe).map((c) => c * 0.7 + 0.3);
       const hoch = l.typ === 'schlepplift' ? 7 : 14;
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       const stuetzen = Math.max(1, Math.floor(len / 150));
@@ -297,12 +367,11 @@ export class Ansicht3D {
       for (let i = 1; i <= stuetzen + 1; i++) {
         const q = { x: a.x + ((b.x - a.x) * i) / (stuetzen + 1), y: a.y + ((b.y - a.y) * i) / (stuetzen + 1) };
         const oben = this.zu3d(q, hoch);
-        linien.push(...vorher, 0.15, 0.15, 0.18, 1, ...oben, 0.15, 0.15, 0.18, 1);
         if (i <= stuetzen) quader(this.zu3d(q, 0), 1.6, hoch, 1.6, [0.45, 0.47, 0.5]);
         vorher = oben;
       }
-      quader(this.zu3d(a, 0), 9, 8, 9, farbe, [0.8, 0.82, 0.86]);
-      quader(this.zu3d(b, 0), 9, 8, 9, farbe, [0.8, 0.82, 0.86]);
+      quader(this.zu3d(a, 0), 9, 8, 9, [0.93, 0.94, 0.97], farbe);
+      quader(this.zu3d(b, 0), 9, 8, 9, [0.93, 0.94, 0.97], farbe);
     }
     // Gebäude
     const proKnoten = new Map();
@@ -460,7 +529,7 @@ export class Ansicht3D {
   }
 
   einpassen() {
-    this.fliege({ x: 0, z: 0, abstand: this.gel.groesse * 1.25, neigung: 0.62 }, 0.8);
+    this.fliege({ x: 0, z: 0, abstand: this.gel.groesse * 1.7, neigung: 0.72 }, 0.8);
   }
 
   /** Iso-Ansicht: orthografisch, 45° gedreht, klassischer Neigungswinkel. */
@@ -526,17 +595,28 @@ export class Ansicht3D {
     const licht = v3.norm([Math.sin(azimut), hoehe, -Math.cos(azimut) * 0.6]);
     const abend = Math.max(0, (anteil - 0.7) / 0.3);
     const morgen = Math.max(0, 1 - anteil / 0.15);
-    const lichtFarbe = [0.95 + abend * 0.1, 0.92 - abend * 0.25, 0.88 - abend * 0.45 + morgen * 0.1];
+    const lichtFarbe = [0.34 + abend * 0.08, 0.33 - abend * 0.1, 0.3 - abend * 0.18 + morgen * 0.04];
     const sturm = state.wetter === 'sturm' && this.optionen.wetter;
-    const himmel = sturm ? [0.72, 0.76, 0.82] : [0.62 + abend * 0.3, 0.76 + abend * 0.02 - morgen * 0.05, 0.92 - abend * 0.3];
-    const umgebung = [0.42 + abend * 0.05, 0.46, 0.55 - abend * 0.08];
+    const himmel = sturm ? [0.82, 0.85, 0.9] : [0.86 + abend * 0.08, 0.9 - abend * 0.05 - morgen * 0.03, 0.98 - abend * 0.12];
+    const umgebung = [0.74 + abend * 0.04, 0.76, 0.82 - abend * 0.08];
+    this.himmel = himmel;
 
     const mitTilt = this.optionen.tiltShift;
     if (mitTilt) this.bereiteZiel(gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.bindFramebuffer(gl.FRAMEBUFFER, mitTilt ? this.fbo : null);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.clearColor(...himmel, 1);
+    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // Weicher Schatten unter dem Diorama
+    const S = this.schatten;
+    gl.useProgram(S.p);
+    gl.uniformMatrix4fv(S.uni.uMVP, false, kd.mvp);
+    gl.uniform1f(S.uni.uRand, 0.16);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    this.schattenNetz.zeichne(S, gl.TRIANGLES);
+    gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.POLYGON_OFFSET_FILL);
 
@@ -560,6 +640,7 @@ export class Ansicht3D {
     gl.uniformMatrix4fv(E.uni.uMVP, false, kd.mvp);
     gl.uniform1f(E.uni.uPunktSkala, this.kamera.ortho ? 1 : 900 * dpr);
     this.linienNetz.zeichne(E, gl.LINES);
+    this.baumNetz.zeichne(E, gl.POINTS);
 
     // Gäste und umlaufende Kabinen als Punkte
     const punkte = [];
@@ -647,31 +728,144 @@ export class Ansicht3D {
     const ctx = this.octx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.font = '600 12px system-ui, sans-serif';
-    const etikett = (text, p, farbe) => {
-      if (p.hinten) return;
-      const breite = ctx.measureText(text).width + 8;
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    const linie = (punkte, ueber) => {
       ctx.beginPath();
-      ctx.roundRect(p.x - breite / 2, p.y - 9, breite, 18, 4);
-      ctx.fill();
-      ctx.fillStyle = farbe;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, p.x, p.y);
-      ctx.textAlign = 'start';
-      ctx.textBaseline = 'alphabetic';
+      punkte.forEach((q, k) => {
+        const b = this.zuBild(q, ueber);
+        if (k) ctx.lineTo(b.x, b.y);
+        else ctx.moveTo(b.x, b.y);
+      });
     };
-    for (const p of state.pisten) etikett(p.name, this.zuBild(p.punkte[Math.floor(p.punkte.length / 2)], 8), SCHWIERIGKEITEN[p.schwierigkeit].farbe);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const zoomStaerke = Math.max(0.6, Math.min(1.4, this.skala * 4));
+    // Pisten: farbige Linie mit weißem Rand
+    const pistenProben = state.pisten.map((p) => abtasten(p.punkte, 18));
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 7 * zoomStaerke;
+    for (const pr of pistenProben) { linie(pr, 2); ctx.stroke(); }
+    state.pisten.forEach((p, k) => {
+      ctx.strokeStyle = SCHWIERIGKEITEN[p.schwierigkeit].farbe;
+      ctx.lineWidth = 3.6 * zoomStaerke;
+      linie(pistenProben[k], 2);
+      ctx.stroke();
+    });
+    // Lifte: feine dunkle Seillinie mit Stationspunkten
     for (const l of state.lifte) {
       const a = knotenById(state, l.von);
       const b = knotenById(state, l.nach);
-      if (a && b) etikett(l.name, this.zuBild({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 30), '#333');
+      if (!a || !b) continue;
+      const s1 = this.zuBild(a, l.typ === 'schlepplift' ? 7 : 14);
+      const s2 = this.zuBild(b, l.typ === 'schlepplift' ? 7 : 14);
+      ctx.strokeStyle = 'rgba(40,48,70,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.lineTo(s2.x, s2.y);
+      ctx.stroke();
+      for (const s of [s1, s2]) {
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = LIFT_TYPEN[l.typ].farbe;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+
+    // Beschriftungen: Pillen mit rundem Symbol, Name und Höhe; überlappende werden weggelassen.
+    const belegt = [];
+    const pille = (p, symbol, farbe, name, zusatz, wichtig = false) => {
+      if (p.hinten || p.x < -50 || p.y < -50 || p.x > w + 50 || p.y > h + 50) return;
+      ctx.font = '700 12px system-ui, sans-serif';
+      const bn = ctx.measureText(name).width;
+      ctx.font = '500 10.5px system-ui, sans-serif';
+      const bz = zusatz ? ctx.measureText(zusatz).width : 0;
+      const breite = 28 + Math.max(bn, bz) + 10;
+      const hoehe = zusatz ? 32 : 24;
+      const x = p.x - breite / 2;
+      const y = p.y - hoehe - 8;
+      const box = { x, y, r: x + breite, u: y + hoehe };
+      if (!wichtig && belegt.some((o) => box.x < o.r + 4 && box.r > o.x - 4 && box.y < o.u + 3 && box.u > o.y - 3)) return;
+      belegt.push(box);
+      ctx.save();
+      ctx.shadowColor = 'rgba(40,60,110,0.22)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, breite, hoehe, hoehe / 2);
+      ctx.fill();
+      ctx.restore();
+      // kleiner Zeiger nach unten
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.moveTo(p.x - 5, y + hoehe - 0.5);
+      ctx.lineTo(p.x + 5, y + hoehe - 0.5);
+      ctx.lineTo(p.x, y + hoehe + 6);
+      ctx.fill();
+      ctx.fillStyle = farbe;
+      ctx.beginPath();
+      ctx.arc(x + hoehe / 2, y + hoehe / 2, hoehe / 2 - 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${zusatz ? 12 : 10}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(symbol, x + hoehe / 2, y + hoehe / 2 + 0.5);
+      ctx.textAlign = 'start';
+      const tx = x + hoehe - 1;
+      ctx.fillStyle = '#26304a';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(name, tx, zusatz ? y + 11 : y + hoehe / 2 + 0.5);
+      if (zusatz) {
+        ctx.fillStyle = '#6b7594';
+        ctx.font = '500 10.5px system-ui, sans-serif';
+        ctx.fillText(zusatz, tx, y + 23);
+      }
+      ctx.textBaseline = 'alphabetic';
+    };
+    const hoeheText = (q) => `${Math.round(hoeheBei(this.gel, q.x, q.y)).toLocaleString('de-DE')} m`;
     if (state.eingang !== null) {
       const k = knotenById(state, state.eingang);
-      if (k) etikett('🅿️ Eingang', this.zuBild(k, 25), '#1c7ed6');
+      if (k) pille(this.zuBild(k, 10), 'P', '#3b6fd8', 'Eingang', hoeheText(k), true);
     }
+    const proKnoten = new Map();
+    for (const g of state.gebaeude) {
+      const k = knotenById(state, g.knoten);
+      if (!k) continue;
+      const i = proKnoten.get(k.id) || 0;
+      proKnoten.set(k.id, i + 1);
+      const q = { x: k.x + 26 + i * 24, y: k.y - 18 };
+      const art = { huette: ['H', '#d9534f', 'Hütte'], verleih: ['V', '#3d8bd9', 'Skiverleih'], skischule: ['S', '#f0a030', 'Skischule'], parkhaus: ['P', '#7a8499', 'Parkhaus'] }[g.typ];
+      pille(this.zuBild(q, 14), art[0], art[1], g.name || art[2], hoeheText(q));
+    }
+    // Nummernmarken der Pisten
+    state.pisten.forEach((p, k) => {
+      const pr = pistenProben[k];
+      const m = this.zuBild(pr[Math.floor(pr.length * 0.4)], 4);
+      if (m.hinten) return;
+      const r = 9;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, r + 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = SCHWIERIGKEITEN[p.schwierigkeit].farbe;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(k + 1), m.x, m.y + 0.5);
+      ctx.textAlign = 'start';
+      ctx.textBaseline = 'alphabetic';
+      belegt.push({ x: m.x - r, y: m.y - r, r: m.x + r, u: m.y + r });
+    });
+    for (const gp of this.gipfel || []) pille(this.zuBild(gp, 6), '▲', '#5b6b8f', gp.name, `${Math.round(gp.h).toLocaleString('de-DE')} m`);
 
     // Auswahl hervorheben
     const a = ui.auswahl;
