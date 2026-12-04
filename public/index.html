@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#14324f">
+  <title>SkiResort</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Startseite -->
+  <section id="start" class="bildschirm aktiv">
+    <div class="start-karte">
+      <h1>⛷️ SkiResort</h1>
+      <p class="unterzeile">Baue dein eigenes Skigebiet, auf echtem Gelände an jedem Ort der Welt.</p>
+      <button id="neu" class="gross primaer">Neues Skigebiet</button>
+      <h2>Deine Skigebiete</h2>
+      <ul id="spielliste" class="spielliste"></ul>
+      <p id="keine-spiele" class="leise">Noch keine Skigebiete gespeichert.</p>
+    </div>
+  </section>
+
+  <!-- Gebietsauswahl -->
+  <section id="auswahl" class="bildschirm">
+    <canvas id="auswahl-karte"></canvas>
+    <div class="auswahl-panel">
+      <button id="auswahl-zurueck" class="klein">← Zurück</button>
+      <h2>Wo soll dein Skigebiet liegen?</h2>
+      <form id="suche" class="zeile">
+        <input id="suche-text" type="search" placeholder="Ort oder Berg suchen …" autocomplete="off">
+        <button type="submit">Suchen</button>
+      </form>
+      <div id="vorschlaege" class="chips"></div>
+      <div class="zeile">
+        <label>Breite <input id="eingabe-lat" type="number" step="0.0001"></label>
+        <label>Länge <input id="eingabe-lon" type="number" step="0.0001"></label>
+        <button id="gehe-zu" class="klein">Hin</button>
+      </div>
+      <label class="block">Gebietsgröße: <b id="groesse-text">4 km</b> × <b id="groesse-text2">4 km</b>
+        <input id="groesse" type="range" min="2000" max="8000" step="500" value="4000">
+      </label>
+      <label class="block">Name <input id="name" type="text" maxlength="40" value="Mein Skigebiet"></label>
+      <p id="auswahl-hinweis" class="hinweis">Verschiebe die Karte und zoome hinein, bis das Quadrat dein Gebiet umrahmt.</p>
+      <button id="hier-bauen" class="gross primaer" disabled>Hier bauen</button>
+      <p class="quelle"><span id="quelle-text"></span> Suche: © OpenStreetMap-Mitwirkende (Nominatim).</p>
+    </div>
+  </section>
+
+  <!-- Laden -->
+  <section id="laden" class="bildschirm">
+    <div class="start-karte">
+      <h2>Gelände wird vermessen …</h2>
+      <div class="balken"><div id="laden-balken"></div></div>
+      <p id="laden-text" class="leise"></p>
+    </div>
+  </section>
+
+  <!-- Spiel -->
+  <section id="spiel" class="bildschirm">
+    <header class="leiste">
+      <button id="menue" class="klein" title="Menü">☰</button>
+      <b id="spiel-name"></b>
+      <span class="wert" title="Kontostand">💶 <b id="geld"></b></span>
+      <span class="wert" title="Datum">📅 <span id="datum"></span></span>
+      <span class="wert" title="Uhrzeit">🕒 <span id="uhr"></span></span>
+      <span class="wert" id="wetter" title="Wetter"></span>
+      <span class="wert" title="Gäste am Berg / erwartet">👥 <span id="gaeste"></span></span>
+      <span class="wert" title="Ruf">⭐ <span id="ruf"></span></span>
+      <span class="tempo">
+        <button data-tempo="0" title="Pause">⏸</button>
+        <button data-tempo="1" title="Normal">▶</button>
+        <button data-tempo="4" title="Schnell">⏩</button>
+        <button data-tempo="16" title="Sehr schnell">⏭</button>
+      </span>
+    </header>
+    <nav class="werkzeuge" id="werkzeuge">
+      <button data-werkzeug="ansehen" title="Ansehen und auswählen">✋<span>Ansehen</span></button>
+      <button data-werkzeug="eingang" title="Eingang mit Parkplatz">🅿️<span>Eingang</span></button>
+      <button data-werkzeug="schlepplift" title="Schlepplift">🪝<span>Schlepplift</span></button>
+      <button data-werkzeug="sessellift" title="Sessellift">🪑<span>Sessellift</span></button>
+      <button data-werkzeug="gondel" title="Kabinenbahn">🚡<span>Gondel</span></button>
+      <button data-werkzeug="piste" title="Piste zeichnen">⛷️<span>Piste</span></button>
+      <button data-werkzeug="huette" title="Hütte">🏠<span>Hütte</span></button>
+      <button data-werkzeug="abriss" title="Abreißen">🗑️<span>Abreißen</span></button>
+    </nav>
+    <canvas id="karte"></canvas>
+    <aside class="seite" id="seite">
+      <div id="info"></div>
+      <div class="kasten">
+        <label class="block">Tageskarte: <b id="preis-text"></b>
+          <input id="preis" type="range" min="15" max="95" step="1">
+        </label>
+        <div id="statistik"></div>
+      </div>
+    </aside>
+    <div id="meldung" class="meldung" role="status"></div>
+  </section>
+
+  <!-- Dialoge -->
+  <dialog id="bericht"></dialog>
+  <dialog id="menue-dialog">
+    <h2>Menü</h2>
+    <button id="m-speichern" class="gross">Speichern</button>
+    <button id="m-hilfe" class="gross">Spielanleitung</button>
+    <button id="m-uebersicht" class="gross">Zur Übersicht</button>
+    <button id="m-schliessen" class="gross primaer">Weiterspielen</button>
+  </dialog>
+  <dialog id="hilfe">
+    <h2>So spielst du</h2>
+    <ol>
+      <li><b>Eingang setzen:</b> Wähle 🅿️ und tippe ins Tal. Hier kommen deine Gäste an.</li>
+      <li><b>Lift bauen:</b> Wähle einen Lifttyp, tippe Tal- und Bergstation an und bestätige. Die Richtung ergibt sich aus dem Gelände.</li>
+      <li><b>Piste zeichnen:</b> Wähle ⛷️ und setze Punkte von oben nach unten. Die Farbe folgt dem echten Gefälle: blau bis 25 %, rot bis 40 %, schwarz darüber.</li>
+      <li><b>Verbinden:</b> Endpunkte rasten an Stationen ein (gelber Kreis). Gäste brauchen einen Weg vom Eingang über Lifte und Pisten zurück.</li>
+      <li><b>Hütten</b> an Stationen bringen Einnahmen und gute Laune.</li>
+      <li>Starte den Tag mit ▶. Am Abend gibt es einen Bericht mit Tipps.</li>
+    </ol>
+    <p>Verschieben: ziehen. Zoomen: Mausrad oder zwei Finger.</p>
+    <button class="gross primaer" data-schliessen>Los geht's</button>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
