@@ -54,22 +54,47 @@ function hexZuRgb(hex) {
 
 // ---------- Shader ----------
 const VS_LICHT = `
-attribute vec3 aPos; attribute vec3 aNormale; attribute vec3 aFarbe;
+attribute vec3 aPos; attribute vec3 aNormale; attribute vec3 aFarbe; attribute float aFels;
 uniform mat4 uMVP; uniform vec3 uAuge;
-varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand;
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels;
 void main() {
   gl_Position = uMVP * vec4(aPos, 1.0);
-  vFarbe = aFarbe; vNormale = aNormale; vAbstand = length(aPos - uAuge);
+  vFarbe = aFarbe; vNormale = aNormale; vAbstand = length(aPos - uAuge); vWelt = aPos; vFels = aFels;
 }`;
+// Gelände: Schnee mit feiner Struktur, Fels an steilen Stellen mit Schichtung, Himmelslicht von oben.
 const FS_LICHT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
-varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand;
+#endif
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels;
 uniform vec3 uLicht; uniform vec3 uLichtFarbe; uniform vec3 uUmgebung; uniform vec3 uNebel; uniform float uNebelDichte;
+float zz(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rausch(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(zz(i), zz(i + vec2(1.0, 0.0)), f.x), mix(zz(i + vec2(0.0, 1.0)), zz(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
-  float d = max(dot(normalize(vNormale), uLicht), 0.0);
-  vec3 farbe = vFarbe * (uUmgebung + uLichtFarbe * d);
+  vec3 n = normalize(vNormale);
+  vec3 farbe = vFarbe;
+  if (vFels > 0.01) {
+    float r1 = rausch(vWelt.xz / 7.0) * 0.55 + rausch(vWelt.xz / 31.0) * 0.45;
+    float schicht = rausch(vec2(vWelt.y / 5.0, (vWelt.x + vWelt.z) / 90.0));
+    vec3 fels = vec3(0.47, 0.45, 0.44) * (0.78 + 0.4 * r1) * (0.88 + 0.2 * schicht);
+    // In Rinnen und auf Absätzen bleibt Schnee liegen
+    float schnee = smoothstep(0.5, 0.8, n.y + (r1 - 0.5) * 0.45);
+    farbe = mix(farbe, mix(fels, farbe, schnee), vFels);
+  }
+  farbe *= 0.965 + 0.05 * rausch(vWelt.xz / 4.0);
+  float d = max(dot(n, uLicht), 0.0);
+  float himmel = 0.55 + 0.45 * n.y;
+  vec3 licht = uUmgebung * himmel + uLichtFarbe * d;
+  // Schnee glitzert leicht im Gegenlicht
+  float glanz = pow(max(dot(reflect(-uLicht, n), vec3(0.0, 1.0, 0.0)), 0.0), 24.0) * 0.06 * (1.0 - vFels);
+  vec3 c = farbe * licht + glanz;
   float nebel = 1.0 - exp(-pow(vAbstand * uNebelDichte, 2.0));
-  gl_FragColor = vec4(mix(farbe, uNebel, clamp(nebel, 0.0, 0.6)), 1.0);
+  gl_FragColor = vec4(mix(c, uNebel, clamp(nebel, 0.0, 0.6)), 1.0);
 }`;
 // Weicher Schatten unter dem Gelände-Block
 const VS_SCHATTEN = `
@@ -92,8 +117,11 @@ void main() {
   vFarbe = aFarbe;
 }`;
 const FS_EINFACH = `
-precision mediump float; varying vec3 vFarbe;
-void main() { gl_FragColor = vec4(vFarbe, 1.0); }`;
+precision mediump float; varying vec3 vFarbe; uniform float uRund;
+void main() {
+  if (uRund > 0.5 && length(gl_PointCoord - 0.5) > 0.5) discard;
+  gl_FragColor = vec4(vFarbe, 1.0);
+}`;
 const VS_BILD = `
 attribute vec2 aPos; varying vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
@@ -187,12 +215,13 @@ export class Ansicht3D {
     this.licht = programm(gl, VS_LICHT, FS_LICHT);
     this.einfach = programm(gl, VS_EINFACH, FS_EINFACH);
     this.tilt = programm(gl, VS_BILD, FS_TILT);
-    this.gelaendeNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
+    this.gelaendeNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3], ['aFels', 1]]);
     this.anlagenNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
     this.linienNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.punkteNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
-    this.baumNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.baumNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
     this.konturNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.konturDuennNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.schattenNetz = new Netz(gl, [['aPos', 3], ['aUv', 2]]);
     this.schatten = programm(gl, VS_SCHATTEN, FS_SCHATTEN);
     this.bildNetz = gl.createBuffer();
@@ -218,69 +247,79 @@ export class Ansicht3D {
     this.effekte = new Effekte();
     this.anlagenSchluessel = '';
     const g = gel.groesse;
-    const n = Math.min(gel.n, gel.groesse > 10000 ? 241 : 161);
+    const n = Math.min(gel.n, 221);
     const s = g / (n - 1);
     const H = (x, y) => (hoeheBei(gel, x, y) - gel.min) * UEBERHOEHUNG;
-    // Weiche Schattierung: Normalen pro Rasterpunkt
     const hoehen = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hoehen[j * n + i] = H(i * s, j * s);
     const hp = (i, j) => hoehen[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
+    // Pro Rasterpunkt: weiche Normale, Farbe, Felsanteil und Umgebungsverdeckung (Mulden dunkler, Grate heller)
     const normalen = new Float32Array(n * n * 3);
     const farben = new Float32Array(n * n * 3);
+    const felsen = new Float32Array(n * n);
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
+        const k = j * n + i;
         const nn = v3.norm([hp(i - 1, j) - hp(i + 1, j), 2 * s, hp(i, j - 1) - hp(i, j + 1)]);
-        normalen.set(nn, (j * n + i) * 3);
-        farben.set(this.bodenFarbe(i * s, j * s, nn), (j * n + i) * 3);
+        normalen.set(nn, k * 3);
+        const umgebung = (hp(i - 3, j) + hp(i + 3, j) + hp(i, j - 3) + hp(i, j + 3)) / 4;
+        const mulde = Math.max(-1, Math.min(1, (umgebung - hoehen[k]) / (s * 1.2)));
+        const ao = 1 - mulde * 0.12;
+        const { farbe, fels } = this.bodenFarbe(i * s, j * s, nn, hoehen[k] + gel.min);
+        farben.set(farbe.map((c) => c * ao), k * 3);
+        felsen[k] = fels;
       }
     }
-    const daten = [];
+    const zellen = (n - 1) * (n - 1) * 6;
+    const daten = new Float32Array(zellen * 10 + n * 4 * 6 * 10);
+    let o = 0;
     const ecke = (i, j) => {
       const k = j * n + i;
-      daten.push(i * s - g / 2, hoehen[k], j * s - g / 2, normalen[k * 3], normalen[k * 3 + 1], normalen[k * 3 + 2], farben[k * 3], farben[k * 3 + 1], farben[k * 3 + 2]);
+      daten[o++] = i * s - g / 2; daten[o++] = hoehen[k]; daten[o++] = j * s - g / 2;
+      daten[o++] = normalen[k * 3]; daten[o++] = normalen[k * 3 + 1]; daten[o++] = normalen[k * 3 + 2];
+      daten[o++] = farben[k * 3]; daten[o++] = farben[k * 3 + 1]; daten[o++] = farben[k * 3 + 2];
+      daten[o++] = felsen[k];
     };
     for (let j = 0; j < n - 1; j++) {
       for (let i = 0; i < n - 1; i++) {
-        ecke(i, j); ecke(i, j + 1); ecke(i + 1, j);
-        ecke(i + 1, j); ecke(i, j + 1); ecke(i + 1, j + 1);
+        // Diagonale entlang des kleineren Höhenunterschieds: weniger Zacken an Graten
+        if (Math.abs(hp(i, j) - hp(i + 1, j + 1)) < Math.abs(hp(i + 1, j) - hp(i, j + 1))) {
+          ecke(i, j); ecke(i, j + 1); ecke(i + 1, j + 1);
+          ecke(i, j); ecke(i + 1, j + 1); ecke(i + 1, j);
+        } else {
+          ecke(i, j); ecke(i, j + 1); ecke(i + 1, j);
+          ecke(i + 1, j); ecke(i, j + 1); ecke(i + 1, j + 1);
+        }
       }
     }
-    // Seitenwände: Das Gebiet steht wie ein Diorama auf einem Sockel.
+    // Sockel wie ein Geländeschnitt: oben Fels, nach unten dunkler
     this.sockel = -Math.max(40, (gel.max - gel.min) * UEBERHOEHUNG * 0.06);
-    const wand = [0.9, 0.92, 0.98];
+    const oben = [0.74, 0.72, 0.71];
+    const unten = [0.55, 0.54, 0.55];
     const kante = (liste, normale) => {
       for (let k = 0; k < liste.length - 1; k++) {
         const [x1, z1, h1] = liste[k];
         const [x2, z2, h2] = liste[k + 1];
-        const a = [x1 - g / 2, h1, z1 - g / 2];
-        const b = [x2 - g / 2, h2, z2 - g / 2];
-        const c = [x1 - g / 2, this.sockel, z1 - g / 2];
-        const d = [x2 - g / 2, this.sockel, z2 - g / 2];
-        for (const p of [a, c, b, b, c, d]) daten.push(...p, ...normale, ...wand);
+        const a = [x1 - g / 2, h1, z1 - g / 2, ...oben];
+        const b = [x2 - g / 2, h2, z2 - g / 2, ...oben];
+        const c = [x1 - g / 2, this.sockel, z1 - g / 2, ...unten];
+        const d = [x2 - g / 2, this.sockel, z2 - g / 2, ...unten];
+        for (const p of [a, c, b, b, c, d]) {
+          daten[o++] = p[0]; daten[o++] = p[1]; daten[o++] = p[2];
+          daten[o++] = normale[0]; daten[o++] = normale[1]; daten[o++] = normale[2];
+          daten[o++] = p[3]; daten[o++] = p[4]; daten[o++] = p[5];
+          daten[o++] = 0;
+        }
       }
     };
     const rand = (f) => Array.from({ length: n }, (_, k) => f(k));
-    kante(rand((k) => [k * s, 0, hp(k, 0)]), [0, 0.2, -1]);
-    kante(rand((k) => [g, k * s, hp(n - 1, k)]), [1, 0.2, 0]);
-    kante(rand((k) => [g - k * s, g, hp(n - 1 - k, n - 1)]), [0, 0.2, 1]);
-    kante(rand((k) => [0, g - k * s, hp(0, n - 1 - k)]), [-1, 0.2, 0]);
-    this.gelaendeNetz.setze(daten);
+    kante(rand((k) => [k * s, 0, hp(k, 0)]), [0, 0.8, -1]);
+    kante(rand((k) => [g, k * s, hp(n - 1, k)]), [1, 0.8, 0]);
+    kante(rand((k) => [g - k * s, g, hp(n - 1 - k, n - 1)]), [0, 0.8, 1]);
+    kante(rand((k) => [0, g - k * s, hp(0, n - 1 - k)]), [-1, 0.8, 0]);
+    this.gelaendeNetz.setze(daten.subarray(0, o));
     this.baueHoehenlinien(hoehen, n, s);
-
-    // Bäume als kleine dunkle Tupfen
-    const baeume = [];
-    const abstandB = Math.max(26, g / 150);
-    for (let y = abstandB / 2; y < g; y += abstandB) {
-      for (let x = abstandB / 2; x < g; x += abstandB) {
-        const jx = x + (zufall(Math.floor(x), Math.floor(y)) - 0.5) * abstandB * 0.9;
-        const jy = y + (zufall(Math.floor(y), Math.floor(x)) - 0.5) * abstandB * 0.9;
-        if (!this.istWald(jx, jy)) continue;
-        if (zufall(Math.floor(jx * 3), Math.floor(jy * 7)) > this.walddichte(jx, jy)) continue;
-        const t = zufall(Math.floor(jx), Math.floor(jy * 2));
-        baeume.push(jx - g / 2, H(jx, jy) + 4, jy - g / 2, 0.24 + t * 0.1, 0.42 + t * 0.08, 0.44 + t * 0.06, 2.6 + t * 1.4);
-      }
-    }
-    this.baumNetz.setze(baeume);
+    this.baueBaeume(H);
 
     // Schatten-Fläche unter dem Sockel
     const r = g * 0.62;
@@ -305,20 +344,23 @@ export class Ansicht3D {
     for (let k = 0; k < hoehen.length; k++) absolut[k] = hoehen[k] + gel.min;
     const linien = hoehenlinien({ n, zelle, hoehen: absolut, min: gel.min, max: gel.max }, abstand);
     const daten = [];
+    const duenn = [];
     const g = gel.groesse;
     this.konturMarken = [];
     for (const l of linien) {
       const dick = Math.round(l.hoehe) % dickAlle === 0;
-      const f = dick ? [0.5, 0.56, 0.68] : [0.72, 0.76, 0.85];
+      const f = dick ? [0.42, 0.47, 0.58] : [0.6, 0.65, 0.75];
+      const ziel = dick ? daten : duenn;
       const y = l.hoehe - gel.min + 1.5;
       const st = l.strecken;
-      for (let i = 0; i < st.length; i += 4) daten.push(st[i] - g / 2, y, st[i + 1] - g / 2, ...f, 1, st[i + 2] - g / 2, y, st[i + 3] - g / 2, ...f, 1);
+      for (let i = 0; i < st.length; i += 4) ziel.push(st[i] - g / 2, y, st[i + 1] - g / 2, ...f, 1, st[i + 2] - g / 2, y, st[i + 3] - g / 2, ...f, 1);
       if (dick && st.length) {
         // Einige Stellen für Höhenangaben merken
         for (let i = 0; i < st.length; i += Math.max(4, Math.floor(st.length / 12 / 4) * 4)) this.konturMarken.push({ x: st[i], y: st[i + 1], h: l.hoehe });
       }
     }
     this.konturNetz.setze(daten);
+    this.konturDuennNetz.setze(duenn);
   }
 
   /** Höhenfaktor für den Übergang von der flachen Karte zum 3D-Gelände. */
@@ -351,14 +393,63 @@ export class Ansicht3D {
     return h < grenze && neigungBei(gel, x, y) < 70 && flecken < 0.52;
   }
 
-  bodenFarbe(x, y, normale) {
-    // Pastell-Winter: weißer Schnee, steile Hänge leicht bläulich, Wald etwas grünlich-grau.
-    const steil = Math.min(1, Math.hypot(normale[0], normale[2]) / Math.max(0.05, normale[1]) / 1.2);
-    let f = [0.97, 0.98, 1.0];
-    if (this.istWald(x, y)) f = [0.9, 0.94, 0.95];
-    const blau = [0.82, 0.86, 0.96];
-    const t = steil * 0.5;
-    return f.map((c, k) => c * (1 - t) + blau[k] * t);
+  /**
+   * Farbe des Bodens und Felsanteil. Schnee ist fast weiß, im Wald etwas grauer;
+   * ab etwa 35° Hangneigung kommt der Fels durch.
+   */
+  bodenFarbe(x, y, normale, hoehe) {
+    const winkel = (Math.acos(Math.min(1, normale[1])) * 180) / Math.PI;
+    const r = wertRauschen(x / 140, y / 140);
+    const fels = Math.max(0, Math.min(1, (winkel - 33 - r * 8) / 12));
+    let farbe = [0.95, 0.965, 0.99];
+    if (this.istWald(x, y)) farbe = [0.86, 0.89, 0.9];
+    else if (hoehe < BAUMGRENZE - 300 && r < 0.35) farbe = [0.92, 0.935, 0.95];
+    return { farbe, fels };
+  }
+
+  /** Nadelbäume als kleine Kegel in zwei Stufen, oben mit Schnee. */
+  baueBaeume(H) {
+    const g = this.gel.groesse;
+    const skala = Math.max(0.7, Math.min(3, g / 6000));
+    const abstandB = Math.max(16, g / 230);
+    const daten = [];
+    let anzahl = 0;
+    const MAX = 14000;
+    const seiten = 6;
+    for (let y = abstandB / 2; y < g && anzahl < MAX; y += abstandB) {
+      for (let x = abstandB / 2; x < g && anzahl < MAX; x += abstandB) {
+        const jx = x + (zufall(Math.floor(x), Math.floor(y)) - 0.5) * abstandB * 0.95;
+        const jy = y + (zufall(Math.floor(y), Math.floor(x)) - 0.5) * abstandB * 0.95;
+        if (!this.istWald(jx, jy)) continue;
+        if (zufall(Math.floor(jx * 3), Math.floor(jy * 7)) > this.walddichte(jx, jy)) continue;
+        anzahl++;
+        const t = zufall(Math.floor(jx), Math.floor(jy * 2));
+        const hoch = (20 + t * 16) * skala;
+        const breit = hoch * (0.28 + t * 0.06);
+        const cx = jx - g / 2;
+        const cz = jy - g / 2;
+        const boden = H(jx, jy) - 1;
+        const dreh = t * 6.28;
+        const gruen = [0.16 + t * 0.05, 0.28 + t * 0.06, 0.25 + t * 0.04];
+        const weiss = [0.86, 0.9, 0.95];
+        const stufe = (unten, spitze, radius, schnee) => {
+          const tip = [cx, spitze, cz];
+          for (let k = 0; k < seiten; k++) {
+            const w1 = dreh + (k / seiten) * Math.PI * 2;
+            const w2 = dreh + ((k + 1) / seiten) * Math.PI * 2;
+            const a = [cx + Math.cos(w1) * radius, unten, cz + Math.sin(w1) * radius];
+            const b = [cx + Math.cos(w2) * radius, unten, cz + Math.sin(w2) * radius];
+            const wm = (w1 + w2) / 2;
+            const nn = v3.norm([Math.cos(wm), radius / (spitze - unten) * 1.2, Math.sin(wm)]);
+            const oben = gruen.map((c, i) => c + (weiss[i] - c) * schnee);
+            daten.push(...a, ...nn, ...gruen, ...b, ...nn, ...gruen, ...tip, ...nn, ...oben);
+          }
+        };
+        stufe(boden + hoch * 0.12, boden + hoch * 0.72, breit, 0.45);
+        stufe(boden + hoch * 0.45, boden + hoch, breit * 0.68, 0.7);
+      }
+    }
+    this.baumNetz.setze(daten);
   }
 
   hoehe3d(x, y) {
@@ -666,10 +757,10 @@ export class Ansicht3D {
     const licht = v3.norm([Math.sin(azimut), hoehe, -Math.cos(azimut) * 0.6]);
     const abend = Math.max(0, (anteil - 0.7) / 0.3);
     const morgen = Math.max(0, 1 - anteil / 0.15);
-    const lichtFarbe = [0.34 + abend * 0.08, 0.33 - abend * 0.1, 0.3 - abend * 0.18 + morgen * 0.04];
+    const lichtFarbe = [0.5 + abend * 0.1, 0.49 - abend * 0.12, 0.46 - abend * 0.22 + morgen * 0.04];
     const sturm = state.wetter === 'sturm' && this.optionen.wetter;
     const himmel = sturm ? [0.82, 0.85, 0.9] : [0.86 + abend * 0.08, 0.9 - abend * 0.05 - morgen * 0.03, 0.98 - abend * 0.12];
-    const umgebung = [0.74 + abend * 0.04, 0.76, 0.82 - abend * 0.08];
+    const umgebung = [0.66 + abend * 0.04, 0.69, 0.76 - abend * 0.08];
     this.himmel = himmel;
 
     const mitTilt = this.optionen.tiltShift;
@@ -705,14 +796,20 @@ export class Ansicht3D {
     gl.polygonOffset(-1, -4);
     this.anlagenNetz.zeichne(L, gl.TRIANGLES);
     gl.polygonOffset(0, 0);
+    this.baumNetz.zeichne(L, gl.TRIANGLES);
+    gl.polygonOffset(0, 0);
 
     const E = this.einfach;
     gl.useProgram(E.p);
     gl.uniformMatrix4fv(E.uni.uMVP, false, kd.mvp);
     gl.uniform1f(E.uni.uPunktSkala, this.kamera.ortho ? 1 : 900 * dpr);
+    gl.uniform1f(E.uni.uRund, 0);
     this.linienNetz.zeichne(E, gl.LINES);
-    if (this.optionen.hoehenlinien) this.konturNetz.zeichne(E, gl.LINES);
-    this.baumNetz.zeichne(E, gl.POINTS);
+    if (this.optionen.hoehenlinien) {
+      // Im vollen 3D nur die kräftigen Linien, in der Karte alle
+      this.konturNetz.zeichne(E, gl.LINES);
+      if (this.mischung < 0.6) this.konturDuennNetz.zeichne(E, gl.LINES);
+    }
 
     // Gäste und umlaufende Kabinen als Punkte
     const punkte = [];
@@ -748,6 +845,7 @@ export class Ansicht3D {
       }
     }
     this.punkteNetz.setze(punkte);
+    gl.uniform1f(E.uni.uRund, 1);
     this.punkteNetz.zeichne(E, gl.POINTS);
 
     if (mitTilt) this.tiltPass(dpr);

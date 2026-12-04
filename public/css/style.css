@@ -336,3 +336,5 @@ summary::after { content: ' ›'; }
   .seite.offen { transform: none; }
   .griff { display: block; }
 }
+
+.version { text-align: center; margin: 0.9em 0 0; font-size: 0.72rem; }

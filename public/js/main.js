@@ -20,6 +20,8 @@ import * as speicher from './speicher.js';
 import { symbol, fuelleSymbole } from './symbole.js';
 
 const $ = (id) => document.getElementById(id);
+/** Sichtbar im Menü, damit man prüfen kann, ob die neue Version geladen ist. */
+const VERSION_TEXT = 'Version 0.6 · Freihand-Pisten, Regler, Höhenlinien, Fels und Nadelbäume';
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
 
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
@@ -590,6 +592,7 @@ function pointerEnde(e) {
     spiel.strich = null;
     spiel.punkte = roh.length >= 3 ? glaetteStrich(roh, 6) : [];
     if (spiel.punkte.length >= 2) klang.punkt();
+    else meldung('Gedrückt halten und die Piste hangabwärts ziehen.');
     berechneVorschau();
     zeigeInfo();
     return;
@@ -1250,5 +1253,6 @@ window.addEventListener('beforeunload', () => {
 window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht };
 
 fuelleSymbole();
+$('version').textContent = VERSION_TEXT;
 zeigeStart();
 requestAnimationFrame(schleife);
