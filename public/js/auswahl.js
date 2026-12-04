@@ -21,7 +21,7 @@ export class Auswahl {
     this.lon = 10.6;
     this.lat = 47.2;
     this.zoom = 7;
-    this.groesse = 4000;
+    this.groesse = 6000;
     this.beiAenderung = beiAenderung;
     this.reliefs = new Map();
     this.zeigerListe = new Map();
@@ -52,8 +52,17 @@ export class Auswahl {
     return this.groesse / this.meterProBildschirmPixel();
   }
 
+  /** Ausreichend nah: Das Quadrat ist groß genug zu sehen. */
   bereit() {
-    return this.zoom >= 10.5;
+    return this.quadratPixel() >= 70;
+  }
+
+  /** Zoomstufe, bei der das Gebiet etwa die Hälfte der kürzeren Bildschirmseite füllt. */
+  passenderZoom() {
+    const c = this.canvas;
+    const ziel = Math.max(120, Math.min(c.clientWidth, c.clientHeight) * 0.5);
+    const z = this.zoom + Math.log2(ziel / this.quadratPixel());
+    return Math.max(4, Math.min(14, z));
   }
 
   verbinde() {
@@ -85,15 +94,27 @@ export class Auswahl {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.setze(this.lon, this.lat, this.zoom - Math.sign(e.deltaY) * 0.5);
+        // Zoomen zum Mauszeiger hin
+        const r = c.getBoundingClientRect();
+        const dx = e.clientX - r.left - r.width / 2;
+        const dy = e.clientY - r.top - r.height / 2;
+        const neu = Math.max(2, Math.min(14, this.zoom - Math.sign(e.deltaY) * 0.35));
+        const f = 1 - 2 ** (this.zoom - neu);
+        this.verschiebe(-dx * f, -dy * f, false);
+        this.setze(this.lon, this.lat, neu);
       },
       { passive: false },
     );
   }
 
-  verschiebe(dx, dy) {
+  verschiebe(dx, dy, melden = true) {
     const k = lonLatZuKachel(this.lon, this.lat, this.zoom);
     const p = kachelZuLonLat(k.x - dx / 256, k.y - dy / 256, this.zoom);
+    if (!melden) {
+      this.lon = ((p.lon + 540) % 360) - 180;
+      this.lat = Math.max(-80, Math.min(80, p.lat));
+      return;
+    }
     this.setze(((p.lon + 540) % 360) - 180, p.lat);
   }
 
@@ -117,7 +138,7 @@ export class Auswahl {
     }
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#9cc0e0';
+    ctx.fillStyle = '#d5dfeb';
     ctx.fillRect(0, 0, w, h);
 
     const kz = this.kachelZoom;
@@ -138,25 +159,43 @@ export class Auswahl {
       }
     }
 
-    // Auswahlquadrat
+    // Auswahlquadrat mit abgedunkelter Umgebung, runden Ecken und Größenangabe
     const q = this.quadratPixel();
+    const x = w / 2 - q / 2;
+    const y = h / 2 - q / 2;
+    const r = Math.min(14, q / 8);
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 30, 60, 0.35)';
+    ctx.fillStyle = `rgba(28, 36, 54, ${Math.min(0.28, Math.max(0, (q - 30) / 200))})`;
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
-    ctx.rect(w / 2 - q / 2, h / 2 - q / 2, q, q);
+    ctx.roundRect(x, y, q, q, r);
     ctx.fill('evenodd');
-    ctx.strokeStyle = this.bereit() ? '#ffffff' : 'rgba(255,255,255,0.6)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash(this.bereit() ? [] : [6, 6]);
-    ctx.strokeRect(w / 2 - q / 2, h / 2 - q / 2, q, q);
-    ctx.restore();
-    if (q < 12) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash(this.bereit() ? [] : [5, 5]);
+    ctx.beginPath();
+    ctx.roundRect(x, y, q, q, r);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (q >= 70) {
+      const text = `${(this.groesse / 1000).toLocaleString('de-DE')} km`;
+      ctx.font = '600 12px system-ui, sans-serif';
+      const tb = ctx.measureText(text).width + 20;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.roundRect(w / 2 - tb / 2, y + q - 13, tb, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = '#1c2436';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, y + q);
+    } else {
       ctx.fillStyle = '#fff';
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, 5, 0, Math.PI * 2);
+      ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
   relief(z, x, y) {

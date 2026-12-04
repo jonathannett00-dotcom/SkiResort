@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <meta name="theme-color" content="#14324f">
+  <meta name="theme-color" content="#eef2f8">
   <title>SkiResort</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -12,155 +12,142 @@
   <section id="start" class="bildschirm aktiv">
     <canvas id="start-schnee" class="start-schnee"></canvas>
     <div class="start-karte">
-      <h1>⛷️ SkiResort</h1>
-      <p class="unterzeile">Baue dein eigenes Skigebiet, auf echtem Gelände an jedem Ort der Welt.</p>
+      <p class="marke-klein">Skigebiete auf echtem Gelände</p>
+      <h1 class="marke">SkiResort</h1>
       <div class="modi">
         <button class="modus" data-modus="karriere">
-          <span class="modus-symbol">🏔️</span><b>Karriere</b>
-          <span>Klein anfangen, wachsen, neue Anlagen freischalten.</span>
+          <i data-symbol="berg"></i><b>Karriere</b><span>Klein anfangen und wachsen</span>
         </button>
         <button class="modus" data-modus="sandbox">
-          <span class="modus-symbol">🏖️</span><b>Sandkasten</b>
-          <span>Unbegrenztes Geld, alles freigeschaltet. Einfach bauen.</span>
+          <i data-symbol="unendlich"></i><b>Sandkasten</b><span>Unbegrenzt bauen</span>
         </button>
         <button class="modus" data-modus="szenarien">
-          <span class="modus-symbol">⭐</span><b>Szenarien</b>
-          <span>Aufgaben an berühmten Bergen, bis zu drei Sterne.</span>
+          <i data-symbol="flagge"></i><b>Szenarien</b><span>Aufgaben an echten Bergen</span>
         </button>
       </div>
-      <h2>Deine Skigebiete</h2>
+      <h2 id="spiele-titel">Deine Skigebiete</h2>
       <ul id="spielliste" class="spielliste"></ul>
-      <p id="keine-spiele" class="leise">Noch keine Skigebiete gespeichert.</p>
+      <p id="keine-spiele" class="leise" hidden></p>
     </div>
   </section>
 
   <!-- Szenario-Auswahl -->
   <section id="szenarien" class="bildschirm">
     <div class="start-karte breit">
-      <button id="szenarien-zurueck" class="klein">← Zurück</button>
-      <h2>Szenarien</h2>
+      <button id="szenarien-zurueck" class="zurueck"><i data-symbol="zurueck"></i>Zurück</button>
+      <h2 class="seitentitel">Szenarien</h2>
       <div id="szenario-liste" class="szenario-liste"></div>
     </div>
   </section>
 
-  <!-- Gebietsauswahl -->
+  <!-- Gebietsauswahl: freie Weltkarte -->
   <section id="auswahl" class="bildschirm">
     <canvas id="auswahl-karte"></canvas>
-    <div class="auswahl-panel">
-      <button id="auswahl-zurueck" class="klein">← Zurück</button>
-      <h2>Wo soll dein Skigebiet liegen?</h2>
-      <form id="suche" class="zeile">
-        <input id="suche-text" type="search" placeholder="Ort oder Berg suchen …" autocomplete="off">
-        <button type="submit">Suchen</button>
+    <div class="auswahl-panel glas">
+      <button id="auswahl-zurueck" class="zurueck"><i data-symbol="zurueck"></i>Zurück</button>
+      <form id="suche" class="suchfeld">
+        <i data-symbol="lupe"></i>
+        <input id="suche-text" type="search" placeholder="Ort oder Berg suchen" autocomplete="off">
       </form>
       <div id="vorschlaege" class="chips"></div>
-      <div class="zeile">
-        <label>Breite <input id="eingabe-lat" type="number" step="0.0001"></label>
-        <label>Länge <input id="eingabe-lon" type="number" step="0.0001"></label>
-        <button id="gehe-zu" class="klein">Hin</button>
-      </div>
-      <label class="block">Gebietsgröße: <b id="groesse-text">4 km</b> × <b id="groesse-text2">4 km</b>
-        <input id="groesse" type="range" min="2000" max="8000" step="500" value="4000">
+      <label class="feld">
+        <span class="feld-kopf">Größe <b id="groesse-text">6 km</b></span>
+        <input id="groesse" type="range" min="2000" max="30000" step="500" value="6000">
       </label>
-      <label class="block">Name <input id="name" type="text" maxlength="40" value="Mein Skigebiet"></label>
-      <p id="auswahl-hinweis" class="hinweis">Verschiebe die Karte und zoome hinein, bis das Quadrat dein Gebiet umrahmt.</p>
+      <label class="feld">
+        <span class="feld-kopf">Name</span>
+        <input id="name" type="text" maxlength="40" value="Mein Skigebiet">
+      </label>
       <button id="hier-bauen" class="gross primaer" disabled>Hier bauen</button>
-      <p class="quelle"><span id="quelle-text"></span> Suche: © OpenStreetMap-Mitwirkende (Nominatim).</p>
+      <p id="auswahl-hinweis" class="leise klein"></p>
     </div>
+    <p class="quelle"><span id="quelle-text"></span> Suche: © OpenStreetMap-Mitwirkende.</p>
   </section>
 
   <!-- Laden -->
   <section id="laden" class="bildschirm">
-    <div class="start-karte">
-      <h2>Gelände wird vermessen …</h2>
+    <div class="start-karte schmal">
+      <p class="marke-klein">Gelände wird vermessen</p>
+      <h2 id="laden-text" class="seitentitel"></h2>
       <div class="balken"><div id="laden-balken"></div></div>
-      <p id="laden-text" class="leise"></p>
     </div>
   </section>
 
   <!-- Spiel -->
   <section id="spiel" class="bildschirm">
-    <!-- Schwebende Glas-Leisten über der Karte -->
-    <header class="leiste glas hud-links">
-      <button id="menue" class="rund" data-tip="Menü und Einstellungen">☰</button>
-      <div class="hud-titel">
-        <b id="spiel-name"></b>
-        <span class="hud-zeile">
-          <span class="wert" data-tip="Datum"><span id="datum"></span></span>
-          <span class="trenner">·</span>
-          <span class="wert" data-tip="Uhrzeit"><span id="uhr"></span></span>
-          <span class="trenner">·</span>
-          <span class="wert" id="wetter" data-tip="Wetter heute"></span>
-        </span>
-      </div>
-    </header>
-    <div class="glas hud-rechts">
-      <span class="wert geld" id="geld-box" data-tip="Kontostand. Einnahmen des Tages werden abends gebucht."><i class="kreis gruen">€</i><b id="geld"></b></span>
-      <span class="wert" data-tip="Gäste am Berg / heute erwartet"><i class="kreis blau">👥</i><span id="gaeste"></span></span>
-      <span class="wert" data-tip="Ruf: Er steigt mit zufriedenen Gästen und lockt mehr Besucher an."><i class="kreis gelb">★</i><span id="ruf"></span></span>
-      <span class="wert stufe" id="stufe-box" data-tip="Stufe: Mehr Gäste insgesamt schalten neue Anlagen frei.">
-        <span id="stufe"></span><span class="stufe-balken"><span id="stufe-fortschritt"></span></span>
-      </span>
-      <span class="aktionen">
-        <button id="ziele-knopf" class="rund" data-tip="Ziele und Erfolge">🏆</button>
-        <button id="bank-knopf" class="rund" data-tip="Bank: Kredit aufnehmen oder tilgen">🏦</button>
-      </span>
-    </div>
     <div class="karten-rahmen">
       <canvas id="karte"></canvas>
       <canvas id="karte3d" hidden></canvas>
       <canvas id="karte3d-overlay" hidden></canvas>
-      <div id="tutorial" class="tutorial" hidden>
-        <p id="tutorial-text"></p>
-        <div class="zeile"><span id="tutorial-schritt" class="leise"></span>
-          <button id="tutorial-weg" class="klein">Überspringen</button></div>
-      </div>
     </div>
+
+    <header class="glas hud-links">
+      <button id="menue" class="rund" data-tip="Menü" data-symbol="menue"></button>
+      <div class="hud-titel">
+        <b id="spiel-name"></b>
+        <span class="hud-zeile"><span id="datum"></span> · <span id="uhr"></span><i id="wetter" class="wetter"></i></span>
+      </div>
+    </header>
+
+    <div class="glas hud-rechts">
+      <button class="wert" id="geld-box" data-tip="Kontostand – antippen für die Bank"><b id="geld"></b></button>
+      <span class="wert" data-tip="Gäste am Berg"><i data-symbol="gaeste"></i><span id="gaeste"></span></span>
+      <span class="wert" data-tip="Ruf"><i data-symbol="stern"></i><span id="ruf"></span></span>
+      <button id="uebersicht-knopf" class="rund" data-tip="Übersicht" data-symbol="statistik"></button>
+      <button id="ziele-knopf" class="rund" data-tip="Ziele" data-symbol="ziele"></button>
+      <span class="stufe-linie" id="stufe-box"><span id="stufe-fortschritt"></span><span id="stufe" hidden></span></span>
+    </div>
+
     <nav class="werkzeuge glas" id="werkzeuge">
-      <button data-werkzeug="ansehen" data-tip="Ansehen: Anlagen antippen für Details">✋<span>Ansehen</span></button>
-      <button data-werkzeug="eingang" data-tip="Eingang mit Parkplatz ins Tal setzen">🅿️<span>Eingang</span></button>
-      <button data-werkzeug="schlepplift" data-tip="Schlepplift: günstig, kurz, 900 Personen/h">🪝<span>Schlepplift</span></button>
-      <button data-werkzeug="sessellift" data-tip="Sessellift: 2.000 Personen/h, Talfahrt möglich">🪑<span>Sessellift</span></button>
-      <button data-werkzeug="gondel" data-tip="Kabinenbahn: 2.600 Personen/h, sehr lang">🚡<span>Gondel</span></button>
-      <button data-werkzeug="piste" data-tip="Piste Punkt für Punkt zeichnen">⛷️<span>Piste</span></button>
-      <button data-werkzeug="huette" data-tip="Hütte an einer Station">🍲<span>Hütte</span></button>
-      <button data-werkzeug="verleih" data-tip="Skiverleih am Eingang">🎿<span>Verleih</span></button>
-      <button data-werkzeug="skischule" data-tip="Skischule für Anfänger">🧑‍🏫<span>Skischule</span></button>
-      <button data-werkzeug="parkhaus" data-tip="Parkhaus am Eingang: mehr Gäste">🏢<span>Parkhaus</span></button>
-      <button data-werkzeug="abriss" data-tip="Abreißen: 30 % der Kosten zurück">🗑️<span>Abreißen</span></button>
+      <button data-werkzeug="ansehen" data-tip="Ansehen" data-symbol="ansehen"></button>
+      <span class="strich"></span>
+      <button data-werkzeug="eingang" data-tip="Eingang" data-symbol="eingang"></button>
+      <button data-gruppe="lift" data-tip="Lift" data-symbol="lift"></button>
+      <button data-werkzeug="piste" data-tip="Piste" data-symbol="piste"></button>
+      <button data-gruppe="gebaeude" data-tip="Gebäude" data-symbol="gebaeude"></button>
+      <span class="strich"></span>
+      <button data-werkzeug="abriss" data-tip="Abreißen" data-symbol="abriss"></button>
     </nav>
+    <div class="ausklapp glas" data-fuer="lift" hidden>
+      <button data-werkzeug="schlepplift"><i data-symbol="schlepplift"></i><span>Schlepplift</span></button>
+      <button data-werkzeug="sessellift"><i data-symbol="sessellift"></i><span>Sessellift</span></button>
+      <button data-werkzeug="gondel"><i data-symbol="gondel"></i><span>Gondel</span></button>
+    </div>
+    <div class="ausklapp glas" data-fuer="gebaeude" hidden>
+      <button data-werkzeug="huette"><i data-symbol="huette"></i><span>Hütte</span></button>
+      <button data-werkzeug="verleih"><i data-symbol="verleih"></i><span>Skiverleih</span></button>
+      <button data-werkzeug="skischule"><i data-symbol="skischule"></i><span>Skischule</span></button>
+      <button data-werkzeug="parkhaus"><i data-symbol="parkhaus"></i><span>Parkhaus</span></button>
+    </div>
+
     <div class="steuerung glas" id="steuerung">
       <span class="tempo">
-        <button data-tempo="0" data-tip="Pause (Leertaste)">⏸</button>
-        <button data-tempo="1" data-tip="Normal">▶</button>
-        <button data-tempo="4" data-tip="Schnell">⏩</button>
-        <button data-tempo="16" data-tip="Sehr schnell">⏭</button>
+        <button data-tempo="0" data-tip="Pause (Leertaste)" data-symbol="pause"></button>
+        <button data-tempo="1" data-tip="Normal" data-symbol="play"></button>
+        <button data-tempo="4" data-tip="Schnell" data-symbol="schnell"></button>
+        <button data-tempo="16" data-tip="Sehr schnell" data-symbol="sehrSchnell"></button>
       </span>
-      <span class="trennstrich"></span>
-      <button id="ansicht-knopf" data-tip="Zwischen Karte (2D) und 3D-Ansicht wechseln">3D</button>
+      <span class="strich"></span>
+      <button id="ansicht-knopf" data-tip="2D / 3D" data-symbol="karte"></button>
       <span class="kamera-knoepfe" id="kamera-knoepfe" hidden>
-        <button data-kamera="links" data-tip="Nach links drehen">⟲</button>
-        <button data-kamera="rechts" data-tip="Nach rechts drehen">⟳</button>
-        <button data-kamera="hoch" data-tip="Steiler von oben">⤒</button>
-        <button data-kamera="flach" data-tip="Flacher, mehr Panorama">⤓</button>
-        <button data-kamera="iso" data-tip="Isometrische Ansicht an/aus">ISO</button>
+        <button data-kamera="links" data-tip="Nach links drehen" data-symbol="drehenLinks"></button>
+        <button data-kamera="rechts" data-tip="Nach rechts drehen" data-symbol="drehenRechts"></button>
+        <button data-kamera="iso" data-tip="Isometrisch" data-symbol="iso"></button>
       </span>
-      <span class="trennstrich"></span>
-      <button id="zoom-raus" data-tip="Herauszoomen">−</button>
-      <button id="zoom-rein" data-tip="Hineinzoomen">+</button>
-      <button id="einpassen" data-tip="Ganzes Gebiet zeigen">⌖</button>
-      <button id="ton-knopf" data-tip="Töne an/aus">🔊</button>
+      <button id="einpassen" data-tip="Ganzes Gebiet" data-symbol="zentrieren"></button>
     </div>
-    <div id="ticker" class="ticker glas" role="status" hidden><i class="kreis blau">i</i><span id="ticker-text"></span></div>
-    <aside class="seite glas" id="seite">
-      <button class="griff" id="griff" aria-label="Bereich auf- oder zuklappen"></button>
+
+    <div id="ticker" class="ticker glas" role="status" hidden><span id="ticker-text"></span></div>
+
+    <div id="tutorial" class="tutorial glas" hidden>
+      <span id="tutorial-schritt" class="leise klein"></span>
+      <p id="tutorial-text"></p>
+      <button id="tutorial-weg" class="text-knopf">Überspringen</button>
+    </div>
+
+    <aside class="seite glas" id="seite" hidden>
+      <button class="griff" id="griff" aria-label="Auf- oder zuklappen"></button>
       <div id="info"></div>
-      <div class="kasten">
-        <label class="block">Tageskarte: <b id="preis-text"></b>
-          <input id="preis" type="range" min="15" max="95" step="1">
-        </label>
-        <div id="statistik"></div>
-      </div>
     </aside>
     <div id="meldung" class="meldung" role="status"></div>
   </section>
@@ -172,31 +159,41 @@
   <dialog id="ziele"></dialog>
   <dialog id="bank"></dialog>
   <dialog id="hinweis-dialog"></dialog>
+  <dialog id="uebersicht">
+    <h2>Übersicht</h2>
+    <label class="feld">
+      <span class="feld-kopf">Tageskarte <b id="preis-text"></b></span>
+      <input id="preis" type="range" min="15" max="95" step="1">
+    </label>
+    <div id="statistik"></div>
+    <button class="gross" data-schliessen>Schließen</button>
+  </dialog>
   <dialog id="menue-dialog">
     <h2>Menü</h2>
     <div class="schalter">
-      <label><input type="checkbox" id="opt-ton"> 🔊 Töne</label>
-      <label><input type="checkbox" id="opt-tilt"> 🔍 Tilt-Shift (Miniatur-Look)</label>
-      <label><input type="checkbox" id="opt-licht"> 🌅 Tag-Nacht-Licht</label>
-      <label><input type="checkbox" id="opt-wetter"> 🌨️ Wettereffekte</label>
+      <label><span>Töne</span><input type="checkbox" id="opt-ton" class="kippschalter"></label>
+      <label><span>Miniatur-Look</span><input type="checkbox" id="opt-tilt" class="kippschalter"></label>
+      <label><span>Tageslicht</span><input type="checkbox" id="opt-licht" class="kippschalter"></label>
+      <label><span>Wetter</span><input type="checkbox" id="opt-wetter" class="kippschalter"></label>
     </div>
-    <button id="m-speichern" class="gross">Speichern</button>
-    <button id="m-hilfe" class="gross">Spielanleitung</button>
-    <button id="m-uebersicht" class="gross">Zur Übersicht</button>
+    <div class="menue-liste">
+      <button id="bank-knopf"><i data-symbol="bank"></i>Bank</button>
+      <button id="m-speichern"><i data-symbol="speichern"></i>Speichern</button>
+      <button id="m-hilfe"><i data-symbol="hilfe"></i>Anleitung</button>
+      <button id="m-uebersicht"><i data-symbol="tuer"></i>Zur Startseite</button>
+    </div>
     <button id="m-schliessen" class="gross primaer">Weiterspielen</button>
   </dialog>
   <dialog id="hilfe">
     <h2>So spielst du</h2>
-    <ol>
-      <li><b>Eingang setzen:</b> Wähle 🅿️ und tippe ins Tal. Hier kommen deine Gäste an.</li>
-      <li><b>Lift bauen:</b> Wähle einen Lifttyp, tippe Tal- und Bergstation an und bestätige. Die Richtung ergibt sich aus dem Gelände.</li>
-      <li><b>Piste zeichnen:</b> Wähle ⛷️ und setze Punkte von oben nach unten. Die Farbe folgt dem echten Gefälle: blau bis 25 %, rot bis 40 %, schwarz darüber.</li>
-      <li><b>Verbinden:</b> Endpunkte rasten an Stationen ein (gelber Kreis). Abends fahren die Gäste über den kürzesten Weg zurück zum Parkplatz.</li>
-      <li><b>Gebäude</b> bringen Einnahmen: Hütte, Skiverleih, Skischule. Ein Parkhaus lässt mehr Gäste herein.</li>
-      <li><b>Aufrüsten:</b> Tippe einen Lift an und rüste ihn zum Sessellift oder zur Gondel auf.</li>
-      <li><b>Stufen:</b> Je mehr Gäste insgesamt, desto mehr Anlagen werden freigeschaltet.</li>
+    <ol class="anleitung">
+      <li><b>Eingang</b> ins Tal setzen. Hier kommen die Gäste an.</li>
+      <li><b>Lift</b> bauen: Tal- und Bergstation antippen.</li>
+      <li><b>Piste</b> von oben nach unten zeichnen. Die Farbe folgt dem echten Gefälle.</li>
+      <li><b>Gebäude</b> bringen Einnahmen, ein Parkhaus mehr Gäste.</li>
+      <li><b>Lifte aufrüsten</b>, wenn die Schlangen lang werden.</li>
     </ol>
-    <p>Verschieben: ziehen. Zoomen: Mausrad oder zwei Finger. Pause: Leertaste.</p>
+    <p class="leise klein">Ziehen verschiebt, Mausrad oder zwei Finger zoomen, rechte Maustaste dreht. Leertaste pausiert.</p>
     <button class="gross primaer" data-schliessen>Los geht's</button>
   </dialog>
 

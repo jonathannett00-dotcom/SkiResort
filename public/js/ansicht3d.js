@@ -4,6 +4,7 @@
 
 import { hoeheBei, neigungBei, SCHWIERIGKEITEN, abtasten } from './terrain.js';
 import { findeGipfel } from './gipfel.js';
+import { zeichneSymbol } from './symbole.js';
 import { LIFT_TYPEN, GEBAEUDE, knotenById } from './game.js';
 import { gastPosition, TAG_DAUER } from './sim.js';
 import { Effekte, easing } from './effekte.js';
@@ -214,7 +215,7 @@ export class Ansicht3D {
     this.effekte = new Effekte();
     this.anlagenSchluessel = '';
     const g = gel.groesse;
-    const n = Math.min(gel.n, 161);
+    const n = Math.min(gel.n, gel.groesse > 10000 ? 241 : 161);
     const s = g / (n - 1);
     const H = (x, y) => (hoeheBei(gel, x, y) - gel.min) * UEBERHOEHUNG;
     // Weiche Schattierung: Normalen pro Rasterpunkt
@@ -359,7 +360,7 @@ export class Ansicht3D {
       const b = knotenById(state, l.nach);
       if (!a || !b) continue;
       const t = LIFT_TYPEN[l.typ];
-      const farbe = hexZuRgb(t.farbe).map((c) => c * 0.7 + 0.3);
+      const farbe = [0.22, 0.25, 0.32];
       const hoch = l.typ === 'schlepplift' ? 7 : 14;
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       const stuetzen = Math.max(1, Math.floor(len / 150));
@@ -381,8 +382,9 @@ export class Ansicht3D {
       const i = proKnoten.get(k.id) || 0;
       proKnoten.set(k.id, i + 1);
       const p = this.zu3d({ x: k.x + 26 + i * 24, y: k.y - 18 }, 0);
-      const farben = { huette: [[0.55, 0.36, 0.2], [0.75, 0.22, 0.18]], verleih: [[0.2, 0.45, 0.75], [0.9, 0.9, 0.95]],
-        skischule: [[0.95, 0.6, 0.15], [0.9, 0.9, 0.95]], parkhaus: [[0.55, 0.58, 0.62], null] }[h.typ];
+      const holz = [0.62, 0.5, 0.4];
+      const dach = [0.22, 0.25, 0.32];
+      const farben = { huette: [holz, dach], verleih: [[0.9, 0.91, 0.94], dach], skischule: [[0.9, 0.91, 0.94], dach], parkhaus: [[0.72, 0.74, 0.78], null] }[h.typ];
       quader(p, 9, h.typ === 'parkhaus' ? 10 : 7, 7, farben[0], farben[1]);
     }
     if (state.eingang !== null) {
@@ -644,7 +646,7 @@ export class Ansicht3D {
 
     // Gäste und umlaufende Kabinen als Punkte
     const punkte = [];
-    const farben = [[0.18, 0.7, 0.27], [0.12, 0.44, 0.82], [0.94, 0.55, 0]];
+    const farben = [[0.58, 0.63, 0.75], [0.32, 0.38, 0.52], [0.11, 0.14, 0.21]];
     const gross = this.kamera.ortho ? 5 * dpr : 6;
     if (tag) {
       for (const g of tag.gaeste) {
@@ -672,7 +674,7 @@ export class Ansicht3D {
       const versatz = (this.uhr * LIFT_TYPEN[l.typ].tempo) % abstandM;
       for (let d = versatz; d < len; d += abstandM) {
         const t = d / len;
-        punkte.push(...this.zu3d({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, 12), ...(l.typ === 'gondel' ? [0.78, 0.49, 1] : [0.3, 0.32, 0.35]), gross * (l.typ === 'gondel' ? 1.6 : 1.1));
+        punkte.push(...this.zu3d({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, 12), ...[0.22, 0.25, 0.32], gross * (l.typ === 'gondel' ? 1.6 : 1.1));
       }
     }
     this.punkteNetz.setze(punkte);
@@ -757,8 +759,8 @@ export class Ansicht3D {
       if (!a || !b) continue;
       const s1 = this.zuBild(a, l.typ === 'schlepplift' ? 7 : 14);
       const s2 = this.zuBild(b, l.typ === 'schlepplift' ? 7 : 14);
-      ctx.strokeStyle = 'rgba(40,48,70,0.85)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(28,36,54,0.8)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(s1.x, s1.y);
       ctx.lineTo(s2.x, s2.y);
@@ -768,7 +770,7 @@ export class Ansicht3D {
         ctx.beginPath();
         ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = LIFT_TYPEN[l.typ].farbe;
+        ctx.fillStyle = '#1c2436';
         ctx.beginPath();
         ctx.arc(s.x, s.y, 2.8, 0, Math.PI * 2);
         ctx.fill();
@@ -777,60 +779,75 @@ export class Ansicht3D {
 
     // Beschriftungen: Pillen mit rundem Symbol, Name und Höhe; überlappende werden weggelassen.
     const belegt = [];
-    const pille = (p, symbol, farbe, name, zusatz, wichtig = false) => {
-      if (p.hinten || p.x < -50 || p.y < -50 || p.x > w + 50 || p.y > h + 50) return;
-      ctx.font = '700 12px system-ui, sans-serif';
-      const bn = ctx.measureText(name).width;
-      ctx.font = '500 10.5px system-ui, sans-serif';
-      const bz = zusatz ? ctx.measureText(zusatz).width : 0;
-      const breite = 28 + Math.max(bn, bz) + 10;
-      const hoehe = zusatz ? 32 : 24;
-      const x = p.x - breite / 2;
-      const y = p.y - hoehe - 8;
-      const box = { x, y, r: x + breite, u: y + hoehe };
-      if (!wichtig && belegt.some((o) => box.x < o.r + 4 && box.r > o.x - 4 && box.y < o.u + 3 && box.u > o.y - 3)) return;
+    const TINTE = '#1c2436';
+    const schatten = () => {
+      ctx.shadowColor = 'rgba(28,36,54,0.18)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 3;
+    };
+    // Runde Marke mit eigenem Symbol (Eingang, Gebäude)
+    const marke = (p, sym, wichtig = false) => {
+      if (p.hinten || p.x < -30 || p.y < -30 || p.x > w + 30 || p.y > h + 30) return;
+      const r = 13;
+      const cy = p.y - r - 7;
+      const box = { x: p.x - r, y: cy - r, r: p.x + r, u: cy + r };
+      if (!wichtig && belegt.some((o) => box.x < o.r + 3 && box.r > o.x - 3 && box.y < o.u + 3 && box.u > o.y - 3)) return;
       belegt.push(box);
       ctx.save();
-      ctx.shadowColor = 'rgba(40,60,110,0.22)';
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetY = 3;
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      schatten();
+      ctx.fillStyle = TINTE;
+      ctx.beginPath();
+      ctx.arc(p.x, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = TINTE;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4, cy + r - 2);
+      ctx.lineTo(p.x + 4, cy + r - 2);
+      ctx.lineTo(p.x, cy + r + 5);
+      ctx.fill();
+      zeichneSymbol(ctx, sym, p.x, cy, 16, '#fff', 2);
+    };
+    // Gipfelschild: Name und Höhe in einer Zeile
+    const schild = (p, name, zusatz) => {
+      if (p.hinten || p.x < -50 || p.y < -50 || p.x > w + 50 || p.y > h + 50) return;
+      ctx.font = '600 11.5px system-ui, sans-serif';
+      const bn = ctx.measureText(name).width;
+      ctx.font = '400 11px system-ui, sans-serif';
+      const bz = ctx.measureText(zusatz).width;
+      const breite = 22 + bn + 6 + bz + 10;
+      const hoehe = 24;
+      const x = p.x - breite / 2;
+      const y = p.y - hoehe - 7;
+      const box = { x, y, r: x + breite, u: y + hoehe };
+      if (belegt.some((o) => box.x < o.r + 4 && box.r > o.x - 4 && box.y < o.u + 3 && box.u > o.y - 3)) return;
+      belegt.push(box);
+      ctx.save();
+      schatten();
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
       ctx.beginPath();
       ctx.roundRect(x, y, breite, hoehe, hoehe / 2);
       ctx.fill();
       ctx.restore();
-      // kleiner Zeiger nach unten
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
       ctx.beginPath();
-      ctx.moveTo(p.x - 5, y + hoehe - 0.5);
-      ctx.lineTo(p.x + 5, y + hoehe - 0.5);
-      ctx.lineTo(p.x, y + hoehe + 6);
+      ctx.moveTo(p.x - 4, y + hoehe - 0.5);
+      ctx.lineTo(p.x + 4, y + hoehe - 0.5);
+      ctx.lineTo(p.x, y + hoehe + 5);
       ctx.fill();
-      ctx.fillStyle = farbe;
-      ctx.beginPath();
-      ctx.arc(x + hoehe / 2, y + hoehe / 2, hoehe / 2 - 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = `700 ${zusatz ? 12 : 10}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
+      zeichneSymbol(ctx, 'gipfel', x + 14, y + hoehe / 2, 11, '#8b93a5', 1.5);
       ctx.textBaseline = 'middle';
-      ctx.fillText(symbol, x + hoehe / 2, y + hoehe / 2 + 0.5);
-      ctx.textAlign = 'start';
-      const tx = x + hoehe - 1;
-      ctx.fillStyle = '#26304a';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(name, tx, zusatz ? y + 11 : y + hoehe / 2 + 0.5);
-      if (zusatz) {
-        ctx.fillStyle = '#6b7594';
-        ctx.font = '500 10.5px system-ui, sans-serif';
-        ctx.fillText(zusatz, tx, y + 23);
-      }
+      ctx.fillStyle = TINTE;
+      ctx.font = '600 11.5px system-ui, sans-serif';
+      ctx.fillText(name, x + 22, y + hoehe / 2 + 0.5);
+      ctx.fillStyle = '#8b93a5';
+      ctx.font = '400 11px system-ui, sans-serif';
+      ctx.fillText(zusatz, x + 22 + bn + 6, y + hoehe / 2 + 0.5);
       ctx.textBaseline = 'alphabetic';
     };
-    const hoeheText = (q) => `${Math.round(hoeheBei(this.gel, q.x, q.y)).toLocaleString('de-DE')} m`;
     if (state.eingang !== null) {
       const k = knotenById(state, state.eingang);
-      if (k) pille(this.zuBild(k, 10), 'P', '#3b6fd8', 'Eingang', hoeheText(k), true);
+      if (k) marke(this.zuBild(k, 10), 'eingang', true);
     }
     const proKnoten = new Map();
     for (const g of state.gebaeude) {
@@ -838,9 +855,7 @@ export class Ansicht3D {
       if (!k) continue;
       const i = proKnoten.get(k.id) || 0;
       proKnoten.set(k.id, i + 1);
-      const q = { x: k.x + 26 + i * 24, y: k.y - 18 };
-      const art = { huette: ['H', '#d9534f', 'Hütte'], verleih: ['V', '#3d8bd9', 'Skiverleih'], skischule: ['S', '#f0a030', 'Skischule'], parkhaus: ['P', '#7a8499', 'Parkhaus'] }[g.typ];
-      pille(this.zuBild(q, 14), art[0], art[1], g.name || art[2], hoeheText(q));
+      marke(this.zuBild({ x: k.x + 26 + i * 24, y: k.y - 18 }, 14), GEBAEUDE[g.typ].symbol);
     }
     // Nummernmarken der Pisten
     state.pisten.forEach((p, k) => {
@@ -865,12 +880,12 @@ export class Ansicht3D {
       ctx.textBaseline = 'alphabetic';
       belegt.push({ x: m.x - r, y: m.y - r, r: m.x + r, u: m.y + r });
     });
-    for (const gp of this.gipfel || []) pille(this.zuBild(gp, 6), '▲', '#5b6b8f', gp.name, `${Math.round(gp.h).toLocaleString('de-DE')} m`);
+    for (const gp of this.gipfel || []) schild(this.zuBild(gp, 6), gp.name, `${Math.round(gp.h).toLocaleString('de-DE')} m`);
 
     // Auswahl hervorheben
     const a = ui.auswahl;
     if (a) {
-      ctx.strokeStyle = '#ffd43b';
+      ctx.strokeStyle = 'rgba(180,140,79,0.9)';
       ctx.lineWidth = 5;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -899,7 +914,7 @@ export class Ansicht3D {
       ctx.setLineDash([8, 6]);
       ctx.lineWidth = 4;
       if (v.art === 'lift' && v.tal) {
-        ctx.strokeStyle = v.fehler ? '#e03131' : '#2b8a3e';
+        ctx.strokeStyle = v.fehler ? '#c4453f' : '#1c2436';
         const s1 = this.zuBild(v.tal, 12);
         const s2 = this.zuBild(v.berg, 12);
         ctx.beginPath();
@@ -907,7 +922,7 @@ export class Ansicht3D {
         ctx.lineTo(s2.x, s2.y);
         ctx.stroke();
       } else if (v.art === 'piste' && v.punkte?.length) {
-        ctx.strokeStyle = v.fehler ? '#e03131' : SCHWIERIGKEITEN[v.schwierigkeit].farbe;
+        ctx.strokeStyle = v.fehler ? '#c4453f' : SCHWIERIGKEITEN[v.schwierigkeit].farbe;
         ctx.beginPath();
         abtasten(v.punkte, 20).forEach((q, i) => {
           const s = this.zuBild(q, 3);
@@ -920,7 +935,7 @@ export class Ansicht3D {
     }
     if (ui.zeiger && ui.einrasten) {
       const s = this.zuBild(ui.einrasten, 2);
-      ctx.strokeStyle = '#ffd43b';
+      ctx.strokeStyle = '#b48c4f';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(s.x, s.y, 10 + Math.sin(this.uhr * 6) * 1.5, 0, Math.PI * 2);
@@ -945,7 +960,7 @@ export class Ansicht3D {
       }
     }
     if (this.optionen.tageslicht && tag && anteil > 0.88) {
-      ctx.fillStyle = `rgba(40, 30, 90, ${((anteil - 0.88) / 0.12) * 0.25})`;
+      ctx.fillStyle = `rgba(70, 60, 120, ${((anteil - 0.88) / 0.12) * 0.12})`;
       ctx.fillRect(0, 0, w, h);
     }
     if (this.optionen.wetter) {
@@ -964,8 +979,8 @@ export class Ansicht3D {
       if (!k) continue;
       const i = proKnoten.get(k.id) || 0;
       proKnoten.set(k.id, i + 1);
-      const p = this.zuBild({ x: k.x + 26 + i * 24, y: k.y - 18 }, 6);
-      if (Math.hypot(sx - p.x, sy - p.y) < 14) return { art: 'gebaeude', id: h.id };
+      const p = this.zuBild({ x: k.x + 26 + i * 24, y: k.y - 18 }, 14);
+      if (Math.hypot(sx - p.x, sy - (p.y - 20)) < 16) return { art: 'gebaeude', id: h.id };
     }
     for (const l of state.lifte) {
       const a = this.zuBild(knotenById(state, l.von), 12);

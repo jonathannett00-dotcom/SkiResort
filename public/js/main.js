@@ -17,6 +17,7 @@ import { SZENARIEN, szenarioById, szenarioStand, ERFOLGE, pruefeErfolge } from '
 import { Effekte } from './effekte.js';
 import { klang, tonAn, setzeTon } from './ton.js';
 import * as speicher from './speicher.js';
+import { symbol, fuelleSymbole } from './symbole.js';
 
 const $ = (id) => document.getElementById(id);
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
@@ -24,6 +25,8 @@ const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minute
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
 const meter = (m) => `${Math.round(m).toLocaleString('de-DE')} m`;
 const prozent = (x) => `${Math.round(x)} %`;
+/** Kurze Geldanzeige für die Leiste: ab einer Million in Mio. */
+const kurzEuro = (x) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Mio. €` : euro(x));
 
 function esc(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -121,22 +124,22 @@ function startAnimation(dt) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, c.clientWidth, c.clientHeight);
   startSchnee.zeit += dt;
-  startSchnee.zeichneSchnee(ctx, c.clientWidth, c.clientHeight, dt, 0.6, 15);
+  startSchnee.zeichneSchnee(ctx, c.clientWidth, c.clientHeight, dt, 0.35, 12, 'rgba(140, 155, 185, 0.35)');
 }
 
 const MODUS_NAME = { karriere: 'Karriere', sandbox: 'Sandkasten', szenario: 'Szenario' };
 
 function zeigeStart() {
   const liste = speicher.liste();
-  $('keine-spiele').hidden = liste.length > 0;
+  $('spiele-titel').hidden = liste.length === 0;
   $('spielliste').innerHTML = liste
     .map(
       (e) => `<li>
-        <div><b>${esc(e.name)}</b> <span class="abzeichen">${MODUS_NAME[e.modus || 'karriere']}</span><br>
-        <span class="leise">Saison ${e.saison}, Tag ${e.tag}${e.modus === 'sandbox' ? '' : ` · ${euro(e.geld)}`}</span></div>
+        <div><b>${esc(e.name)}</b><br>
+        <span class="leise">${MODUS_NAME[e.modus || 'karriere']} · Tag ${e.tag}${e.saison > 1 ? `, Saison ${e.saison}` : ''}</span></div>
         <div class="zeile">
+          <button data-loeschen="${esc(e.id)}" class="loeschen" data-tip="Löschen">${symbol('abriss')}</button>
           <button data-laden="${esc(e.id)}" class="primaer">Weiterspielen</button>
-          <button data-loeschen="${esc(e.id)}" class="klein gefahr" data-tip="Löschen">🗑️</button>
         </div>
       </li>`,
     )
@@ -183,19 +186,20 @@ function merkeSterne(id, sterne) {
   }
 }
 
-function sterneText(n, von = 3) {
-  return '★'.repeat(n) + '☆'.repeat(von - n);
+function sterneText(n, von = 3, gross = false) {
+  let html = '';
+  for (let i = 0; i < von; i++) html += i < n ? symbol('sternVoll') : symbol('stern', 'leer');
+  return `<span class="sterne${gross ? ' gross' : ''}">${html}</span>`;
 }
 
 function zeigeSzenarien() {
   const sterne = besteSterne();
   $('szenario-liste').innerHTML = SZENARIEN.map(
     (sz) => `<button class="szenario" data-szenario="${sz.id}">
-      <span class="sterne">${sterneText(sterne[sz.id] || 0)}</span>
+      ${sterneText(sterne[sz.id] || 0)}
       <b>${esc(sz.name)}</b>
       <span>${esc(sz.text)}</span>
-      <span class="leise">${sz.tage} Tage · Startgeld ${euro(sz.startgeld)} · ${(sz.groesse / 1000).toLocaleString('de-DE')} km Gebiet</span>
-      <ul>${sz.ziele.map((z) => `<li>${esc(z.text)}</li>`).join('')}</ul>
+      <span>${sz.tage} Tage · ${(sz.groesse / 1000).toLocaleString('de-DE')} km</span>
     </button>`,
   ).join('');
   zeige('szenarien');
@@ -217,6 +221,7 @@ function zeigeAuswahl() {
   zeige('auswahl');
   if (!auswahl) {
     auswahl = new Auswahl($('auswahl-karte'), { beiAenderung: aktualisiereAuswahl });
+    auswahl.groesse = Number($('groesse').value);
     $('vorschlaege').innerHTML = VORSCHLAEGE.map((v, i) => `<button class="chip" data-vorschlag="${i}">${esc(v.name)}</button>`).join('');
     $('quelle-text').textContent = QUELLE;
   }
@@ -225,28 +230,19 @@ function zeigeAuswahl() {
 }
 
 function aktualisiereAuswahl() {
-  if (document.activeElement !== $('eingabe-lat')) $('eingabe-lat').value = auswahl.lat.toFixed(4);
-  if (document.activeElement !== $('eingabe-lon')) $('eingabe-lon').value = auswahl.lon.toFixed(4);
   const bereit = auswahl.bereit();
   $('hier-bauen').disabled = !bereit;
-  $('auswahl-hinweis').textContent = bereit
-    ? 'Das Quadrat zeigt dein Gebiet. Gute Gebiete haben ein Tal für den Eingang und viele Höhenmeter.'
-    : 'Verschiebe die Karte und zoome hinein, bis das Quadrat dein Gebiet umrahmt.';
+  $('auswahl-hinweis').textContent = bereit ? 'Ein Tal für den Eingang und viele Höhenmeter machen ein gutes Gebiet.' : 'Zoome näher heran, bis das Quadrat dein Gebiet umrahmt.';
 }
 
 $('vorschlaege').addEventListener('click', (e) => {
   const b = e.target.closest('[data-vorschlag]');
   if (!b) return;
   const v = VORSCHLAEGE[Number(b.dataset.vorschlag)];
-  auswahl.setze(v.lon, v.lat, 12);
+  auswahl.setze(v.lon, v.lat, auswahl.passenderZoom());
   $('name').value = `Skigebiet ${v.name.split(' ')[0]}`;
 });
 
-$('gehe-zu').addEventListener('click', () => {
-  const lat = Number($('eingabe-lat').value);
-  const lon = Number($('eingabe-lon').value);
-  if (Number.isFinite(lat) && Number.isFinite(lon)) auswahl.setze(lon, lat, Math.max(auswahl.zoom, 11.5));
-});
 
 $('suche').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -256,7 +252,7 @@ $('suche').addEventListener('submit', async (e) => {
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=de&q=${encodeURIComponent(q)}`);
     const daten = await r.json();
     if (!daten.length) return meldung('Nichts gefunden. Versuche einen anderen Namen.', 'fehler');
-    auswahl.setze(Number(daten[0].lon), Number(daten[0].lat), 12);
+    auswahl.setze(Number(daten[0].lon), Number(daten[0].lat), auswahl.passenderZoom());
   } catch {
     meldung('Die Suche ist gerade nicht erreichbar. Gib die Koordinaten ein.', 'fehler');
   }
@@ -264,9 +260,11 @@ $('suche').addEventListener('submit', async (e) => {
 
 $('groesse').addEventListener('input', () => {
   const g = Number($('groesse').value);
-  $('groesse-text').textContent = $('groesse-text2').textContent = `${(g / 1000).toLocaleString('de-DE')} km`;
+  $('groesse-text').textContent = `${(g / 1000).toLocaleString('de-DE')} × ${(g / 1000).toLocaleString('de-DE')} km`;
   auswahl.groesse = g;
-  auswahl.zeichne();
+  // Bei einer bereits nahen Ansicht die Karte so zoomen, dass das Gebiet gut hineinpasst.
+  if (auswahl.bereit() || auswahl.zoom > 9) auswahl.setze(auswahl.lon, auswahl.lat, auswahl.passenderZoom());
+  else auswahl.zeichne();
 });
 
 $('auswahl-zurueck').addEventListener('click', zeigeStart);
@@ -276,10 +274,16 @@ $('hier-bauen').addEventListener('click', () => {
     name: $('name').value.trim() || 'Mein Skigebiet',
     mitte: { lon: auswahl.lon, lat: auswahl.lat },
     groesse: auswahl.groesse,
+    n: aufloesungFuer(auswahl.groesse),
     modus: gewaehlterModus,
   });
   starteSpiel(state, true);
 });
+
+/** Rasterpunkte des Höhenmodells: große Gebiete bekommen ein feineres Raster. */
+function aufloesungFuer(groesse) {
+  return Math.min(512, Math.max(256, Math.round(groesse / 16 / 32) * 32));
+}
 
 // ---------- Spiel ----------
 
@@ -303,7 +307,9 @@ function wechsleAnsicht(dreiD) {
   $('karte3d').hidden = !dreiD;
   $('karte3d-overlay').hidden = !dreiD;
   $('kamera-knoepfe').hidden = !dreiD;
-  $('ansicht-knopf').textContent = dreiD ? '2D' : '3D';
+  $('ansicht-knopf').dataset.symbol = dreiD ? 'karte' : 'iso';
+  $('ansicht-knopf').dataset.tip = dreiD ? 'Zur Karte (2D)' : 'Zur 3D-Ansicht';
+  fuelleSymbole($('steuerung'));
   localStorage.setItem('skiresort:ansicht', dreiD ? '3d' : '2d');
   if (spiel) {
     requestAnimationFrame(() => {
@@ -337,7 +343,7 @@ let spiel = null; // { state, gel, tag, tempo, letztesTempo, werkzeug, punkte, z
 async function starteSpiel(state, neu) {
   zeige('laden');
   $('laden-balken').style.width = '0%';
-  $('laden-text').textContent = `${state.name}: ${(state.groesse / 1000).toLocaleString('de-DE')} km × ${(state.groesse / 1000).toLocaleString('de-DE')} km`;
+  $('laden-text').textContent = state.name;
   let gel;
   try {
     gel = await ladeGelaende(state, (anteil) => ($('laden-balken').style.width = `${Math.round(anteil * 100)}%`));
@@ -366,7 +372,7 @@ async function starteSpiel(state, neu) {
   document.body.classList.toggle('sandkasten', istSandbox(state));
   waehleWerkzeug(state.eingang === null ? 'eingang' : 'ansehen');
   setzeTempo(0);
-  if (gel.max - gel.min < 150) meldung('Hier ist es ziemlich flach. Pisten werden kurz und leicht.', 'info');
+  if (gel.max - gel.min < 150) meldung('Hier ist es ziemlich flach.', 'info');
   if (offline.betrag > 0) {
     state.geld += offline.betrag;
     zeigeDialog('hinweis-dialog', `<h2>Willkommen zurück!</h2>
@@ -386,10 +392,10 @@ async function starteSpiel(state, neu) {
 
 function zeigeSzenarioStart() {
   const stand = szenarioStand(spiel.state);
-  zeigeDialog('hinweis-dialog', `<h2>⭐ ${esc(stand.szenario.name)}</h2>
+  zeigeDialog('hinweis-dialog', `<h2>${esc(stand.szenario.name)}</h2>
     <p>${esc(stand.szenario.text)}</p>
-    <p>Du hast <b>${stand.szenario.tage} Tage</b> und <b>${euro(spiel.state.geld)}</b>. Jedes erreichte Ziel ist ein Stern:</p>
-    <ul>${stand.ziele.map((z) => `<li>${esc(z.text)}</li>`).join('')}</ul>
+    <p class="leise klein">${stand.szenario.tage} Tage · ${euro(spiel.state.geld)} · ein Stern pro Ziel</p>
+    <ul class="hinweise">${stand.ziele.map((z) => `<li>${esc(z.text)}</li>`).join('')}</ul>
     <button class="gross primaer" data-schliessen>Los geht's</button>`);
 }
 
@@ -412,16 +418,20 @@ document.querySelector('.tempo').addEventListener('click', (e) => {
 const LIFTE = Object.keys(LIFT_TYPEN);
 const GEBAEUDE_WERKZEUGE = Object.keys(GEBAEUDE);
 
+const GRUPPEN = { lift: Object.keys(LIFT_TYPEN), gebaeude: Object.keys(GEBAEUDE) };
+
 function aktualisiereWerkzeuge() {
   for (const b of document.querySelectorAll('[data-werkzeug]')) {
     const w = b.dataset.werkzeug;
     const frei = freigeschaltet(spiel.state, w);
     b.classList.toggle('gesperrt', !frei);
-    if (!frei) b.dataset.tipGesperrt = `🔒 Ab Stufe ${FREISCHALTUNG[w]}`;
-    const basis = b.dataset.tipBasis || b.dataset.tip;
-    b.dataset.tipBasis = basis;
-    b.dataset.tip = frei ? basis : `${basis} (🔒 ab Stufe ${FREISCHALTUNG[w]})`;
+    if (frei) delete b.dataset.stufe;
+    else b.dataset.stufe = `ab Stufe ${FREISCHALTUNG[w]}`;
   }
+}
+
+function zeigeAusklapp(gruppe) {
+  for (const a of document.querySelectorAll('.ausklapp')) a.hidden = a.dataset.fuer !== gruppe || !a.hidden;
 }
 
 function waehleWerkzeug(w) {
@@ -433,25 +443,45 @@ function waehleWerkzeug(w) {
   spiel.punkte = [];
   spiel.vorschau = null;
   if (w !== 'ansehen' && w !== 'abriss') spiel.auswahl = null;
-  for (const b of document.querySelectorAll('[data-werkzeug]')) {
-    const an = b.dataset.werkzeug === w;
-    b.classList.toggle('an', an);
-    if (an) {
-      b.classList.remove('hupf');
-      void b.offsetWidth; // Animation neu starten
-      b.classList.add('hupf');
-    }
+  for (const b of document.querySelectorAll('[data-werkzeug]')) b.classList.toggle('an', b.dataset.werkzeug === w);
+  for (const b of document.querySelectorAll('[data-gruppe]')) b.classList.toggle('an', GRUPPEN[b.dataset.gruppe].includes(w));
+  const knopf = document.querySelector(`#werkzeuge [data-werkzeug="${w}"]`) || [...document.querySelectorAll('[data-gruppe]')].find((b) => GRUPPEN[b.dataset.gruppe].includes(w));
+  if (knopf) {
+    knopf.classList.remove('hupf');
+    void knopf.offsetWidth; // Animation neu starten
+    knopf.classList.add('hupf');
   }
+  for (const a of document.querySelectorAll('.ausklapp')) a.hidden = true;
   oeffneBlatt(w !== 'ansehen');
   zeigeInfo();
 }
 
 $('werkzeuge').addEventListener('click', (e) => {
+  const g = e.target.closest('[data-gruppe]');
+  if (g) {
+    klang.klick();
+    zeigeAusklapp(g.dataset.gruppe);
+    return;
+  }
   const b = e.target.closest('[data-werkzeug]');
   if (b) {
     klang.klick();
     waehleWerkzeug(b.dataset.werkzeug);
   }
+});
+for (const a of document.querySelectorAll('.ausklapp')) {
+  a.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-werkzeug]');
+    if (!b) return;
+    klang.klick();
+    waehleWerkzeug(b.dataset.werkzeug);
+  });
+}
+
+$('uebersicht-knopf').addEventListener('click', () => {
+  klang.klick();
+  zeigeStatistik();
+  zeigeDialog('uebersicht');
 });
 
 $('preis').addEventListener('input', () => {
@@ -485,7 +515,7 @@ function lokal(e) {
 
 karte.addEventListener('contextmenu', (e) => e.preventDefault());
 karte.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('.tutorial, .kamera-knoepfe')) return;
+  for (const a of document.querySelectorAll('.ausklapp')) a.hidden = true;
   karte.setPointerCapture(e.pointerId);
   const p = lokal(e);
   zeiger.set(e.pointerId, { ...p, start: p, drehen: e.button === 2 || e.altKey || e.ctrlKey });
@@ -592,7 +622,7 @@ function klick(p, bild) {
     const r = setzeEingang(state, gel, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
     effektBeiWelt(p);
-    nachBau('Eingang gesetzt. Baue jetzt einen Lift von hier aus bergauf.');
+    nachBau('Eingang gesetzt.');
     tutorialEreignis('eingang');
     waehleWerkzeug(freigeschaltet(state, 'sessellift') ? 'sessellift' : 'schlepplift');
     return;
@@ -661,7 +691,7 @@ function aktion(name) {
       if (!r.ok) return meldung(r.fehler, 'fehler');
       ansicht.ploppe(`l${r.lift.id}`);
       effektBeiWelt(knotenById(state, r.lift.nach));
-      nachBau(`${r.lift.name} gebaut. Zeichne jetzt eine Piste von der Bergstation hinunter.`);
+      nachBau(`${r.lift.name} gebaut.`);
       tutorialEreignis('lift');
       if (!state.pisten.length) waehleWerkzeug('piste');
     } else if (w === 'piste' && spiel.punkte.length >= 2) {
@@ -669,7 +699,7 @@ function aktion(name) {
       if (!r.ok) return meldung(r.fehler, 'fehler');
       ansicht.ploppe(`p${r.piste.id}`);
       effektBeiWelt(r.piste.punkte[Math.floor(r.piste.punkte.length / 2)]);
-      nachBau(`${r.piste.name} (${SCHWIERIGKEITEN[r.piste.schwierigkeit].name}) eröffnet.`);
+      nachBau(`${r.piste.name} eröffnet.`);
       tutorialEreignis('piste');
     }
   } else if (name === 'punkt-zurueck') {
@@ -738,23 +768,23 @@ function pruefeFortschritt() {
   const neueStufe = stufe(state);
   if (state.modus === 'karriere' && neueStufe > spiel.stufe) {
     const frei = Object.entries(FREISCHALTUNG).filter(([, s]) => s === neueStufe).map(([k]) => LIFT_TYPEN[k]?.name || GEBAEUDE[k]?.name);
-    feiere(`Stufe ${neueStufe} erreicht!`, frei.length ? `Neu freigeschaltet: ${frei.join(', ')}` : 'Dein Ruf eilt dir voraus.');
+    feiere(`Stufe ${neueStufe}`, frei.length ? `Neu: ${frei.join(', ')}` : 'Dein Ruf eilt dir voraus.');
     aktualisiereWerkzeuge();
   }
   spiel.stufe = neueStufe;
-  for (const e of pruefeErfolge(state)) feiere(`🏆 ${e.name}`, e.text);
+  for (const e of pruefeErfolge(state)) feiere(e.name, e.text);
   if (state.modus === 'szenario') {
     const stand = szenarioStand(state);
     merkeSterne(state.szenario, stand.sterne);
-    if (stand.sterne > (spiel.sterne ?? stand.sterne)) feiere(`⭐ Ziel erreicht!`, `${stand.sterne} von ${stand.ziele.length} Sternen`);
+    if (stand.sterne > (spiel.sterne ?? stand.sterne)) feiere('Ziel erreicht', `${stand.sterne} von ${stand.ziele.length} Sternen`);
     spiel.sterne = stand.sterne;
     if (stand.vorbei && !state.szenarioAbgeschlossen) {
       state.szenarioAbgeschlossen = true;
       setzeTempo(0);
-      zeigeDialog('hinweis-dialog', `<h2>${stand.sterne === stand.ziele.length ? '🎉 Geschafft!' : 'Szenario beendet'}</h2>
-        <p class="riesig sterne">${sterneText(stand.sterne)}</p>
-        <ul>${stand.ziele.map((z) => `<li>${z.erreicht ? '✅' : '❌'} ${esc(z.text)}</li>`).join('')}</ul>
-        <p>Du kannst hier frei weiterbauen oder ein anderes Szenario spielen.</p>
+      zeigeDialog('hinweis-dialog', `<h2>${stand.sterne === stand.ziele.length ? 'Geschafft' : 'Szenario beendet'}</h2>
+        ${sterneText(stand.sterne, stand.ziele.length, true)}
+        ${stand.ziele.map((z) => `<div class="ziel ${z.erreicht ? 'erreicht' : ''}"><span class="ziel-text">${symbol(z.erreicht ? 'haken' : 'kreuz')}${esc(z.text)}</span></div>`).join('')}
+        <p class="leise klein">Du kannst hier frei weiterbauen.</p>
         <button class="gross primaer" data-schliessen>Weiterbauen</button>`);
       if (stand.sterne) ansicht.effekte.konfetti(window.innerWidth);
     }
@@ -786,11 +816,11 @@ function naechsteFeier() {
 // ----- Tutorial -----
 
 const TUTORIAL = [
-  { ereignis: 'eingang', text: 'Willkommen! Tippe auf 🅿️ Eingang und dann ins Tal. Dort kommen deine Gäste an.', ziel: '[data-werkzeug="eingang"]' },
-  { ereignis: 'lift', text: 'Baue einen Lift: Tippe auf den Eingang (Talstation) und dann weiter oben auf die Bergstation. Dann „Bauen“.', ziel: '[data-werkzeug="schlepplift"]' },
-  { ereignis: 'piste', text: 'Zeichne eine Piste: Tippe auf die Bergstation, setze Punkte den Hang hinunter und ende am Eingang. Dann „Bauen“.', ziel: '[data-werkzeug="piste"]' },
-  { ereignis: 'tempo', text: 'Öffne die Lifte: Starte den Tag mit ▶. Deine ersten Gäste kommen!', ziel: '[data-tempo="1"]' },
-  { ereignis: 'auswahl', text: 'Tippe mit ✋ auf deinen Lift. Dort siehst du die Schlange und kannst ihn später aufrüsten.', ziel: '[data-werkzeug="ansehen"]' },
+  { ereignis: 'eingang', text: 'Setze den Eingang ins Tal. Hier kommen deine Gäste an.', ziel: '#werkzeuge [data-werkzeug="eingang"]' },
+  { ereignis: 'lift', text: 'Baue einen Lift: erst die Talstation am Eingang, dann die Bergstation antippen.', ziel: '[data-gruppe="lift"]' },
+  { ereignis: 'piste', text: 'Zeichne eine Piste von der Bergstation zurück zum Eingang.', ziel: '#werkzeuge [data-werkzeug="piste"]' },
+  { ereignis: 'tempo', text: 'Starte den Tag. Die ersten Gäste kommen.', ziel: '[data-tempo="1"]' },
+  { ereignis: 'auswahl', text: 'Tippe deinen Lift an, um Schlange und Aufrüstung zu sehen.', ziel: '#werkzeuge [data-werkzeug="ansehen"]' },
 ];
 
 function starteTutorial() {
@@ -805,7 +835,7 @@ function zeigeTutorial() {
   $('tutorial').hidden = !schritt;
   if (!schritt) return;
   $('tutorial-text').textContent = schritt.text;
-  $('tutorial-schritt').textContent = `Schritt ${i + 1} von ${TUTORIAL.length}`;
+  $('tutorial-schritt').textContent = `${i + 1} / ${TUTORIAL.length}`;
   document.querySelector(schritt.ziel)?.classList.add('tutorial-ziel');
 }
 
@@ -816,7 +846,7 @@ function tutorialEreignis(name) {
   spiel.state.tutorial = i + 1;
   if (spiel.state.tutorial >= TUTORIAL.length) {
     localStorage.setItem('skiresort:tutorial-fertig', 'ja');
-    feiere('Tutorial geschafft!', 'Jetzt gehört der Berg dir.');
+    feiere('Bereit', 'Jetzt gehört der Berg dir.');
   }
   zeigeTutorial();
 }
@@ -830,16 +860,16 @@ $('tutorial-weg').addEventListener('click', () => {
 // ----- Seitenleiste -----
 
 function hilfeText(w) {
-  if (GEBAEUDE[w]) {
-    const g = GEBAEUDE[w];
-    return `${g.text} Kosten ${euro(g.kosten)}, Betrieb ${euro(g.betrieb)} pro Tag.`;
-  }
+  if (GEBAEUDE[w]) return GEBAEUDE[w].ort === 'eingang' ? 'Am Eingang antippen.' : 'An einer Station antippen.';
   return {
-    ansehen: 'Tippe auf einen Lift, eine Piste oder ein Gebäude, um Details zu sehen.',
-    eingang: 'Tippe ins Tal, um den Eingang mit Parkplatz zu setzen. Hier kommen deine Gäste an.',
-    abriss: `Tippe auf eine Anlage. Du bekommst ${Math.round(ABRISS_ERSTATTUNG * 100)} % der Baukosten zurück.`,
+    eingang: 'Ins Tal tippen.',
+    abriss: `Anlage antippen. ${Math.round(ABRISS_ERSTATTUNG * 100)} % der Kosten zurück.`,
   }[w];
 }
+
+const kenn = (werte) => `<div class="kenn">${werte.map(([wert, name]) => `<div><b>${wert}</b><span>${name}</span></div>`).join('')}</div>`;
+const preisZeile = (betrag, text = 'Kosten') => `<div class="preis-zeile"><span>${text}</span><b>${euro(betrag)}</b></div>`;
+const kurzMeter = (m) => (m >= 1000 ? km(m) : meter(m));
 
 function zeigeInfo() {
   if (!spiel) return;
@@ -848,49 +878,38 @@ function zeigeInfo() {
   let html = '';
   if (istLiftWerkzeug(w)) {
     const t = LIFT_TYPEN[w];
-    html += `<h3>${t.name}</h3>
-      <p class="leise">${t.kapazitaet.toLocaleString('de-DE')} Personen/h · ${t.tempo} m/s · bis ${km(t.maxLaenge)} · ${euro(t.betrieb)} pro Tag${t.abwaerts ? ' · Talfahrt möglich' : ''}</p>
-      <p>${spiel.punkte.length === 0 ? 'Tippe auf die erste Station.' : spiel.punkte.length === 1 ? 'Tippe auf die zweite Station.' : 'Prüfe die Werte und baue den Lift.'}</p>`;
+    html += `<h3>${t.name}</h3><p class="untertitel">${t.kapazitaet.toLocaleString('de-DE')} Personen pro Stunde</p>`;
     const v = spiel.punkte.length === 2 ? liftVorschau(state, spiel.gel, w, spiel.punkte[0], spiel.punkte[1]) : null;
-    if (v) {
-      html += `<dl class="werte">
-        <dt>Länge</dt><dd>${meter(v.laenge)}</dd>
-        <dt>Höhenmeter</dt><dd>${meter(v.hoehenmeter)}</dd>
-        <dt>Steigung</dt><dd>${prozent(v.gefaelle)}</dd>
-        <dt>Fahrzeit</dt><dd>${Math.round(v.dauer / 60)} min</dd>
-        <dt>Kosten</dt><dd><b>${euro(v.kosten)}</b></dd></dl>
+    if (!v) html += `<p class="hinweis">${spiel.punkte.length === 0 ? 'Talstation antippen.' : 'Bergstation antippen.'}</p>`;
+    else {
+      html += `${kenn([[kurzMeter(v.laenge), 'Länge'], [meter(v.hoehenmeter), 'Höhe'], [`${Math.round(v.dauer / 60)} min`, 'Fahrt']])}
+        ${preisZeile(v.kosten)}
         ${v.fehler ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}
-        <div class="zeile"><button data-aktion="bauen" class="primaer" ${v.fehler ? 'disabled' : ''}>Bauen</button>
-        <button data-aktion="abbrechen">Abbrechen</button></div>`;
+        <div class="zeile"><button data-aktion="abbrechen">Abbrechen</button><button data-aktion="bauen" class="primaer" ${v.fehler ? 'disabled' : ''}>Bauen</button></div>`;
     }
   } else if (w === 'piste') {
-    html += `<h3>Piste</h3><p>Setze Punkte von oben nach unten. Start und Ziel rasten an Stationen ein. Die Farbe ergibt sich aus dem Gefälle.</p>
-      <p class="leise">Blau bis ${SCHWIERIGKEITEN.blau.maxGefaelle} %, Rot bis ${SCHWIERIGKEITEN.rot.maxGefaelle} %, Schwarz darüber.</p>`;
+    html += '<h3>Piste</h3>';
+    if (spiel.punkte.length < 2) html += `<p class="hinweis">${spiel.punkte.length ? 'Weitere Punkte hangabwärts setzen.' : 'Oben an einer Station beginnen.'}</p>`;
     if (spiel.punkte.length >= 2) {
       const v = pistenVorschau(state, spiel.gel, spiel.punkte);
-      html += `<dl class="werte">
-        <dt>Schwierigkeit</dt><dd><span class="punkt" style="background:${SCHWIERIGKEITEN[v.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[v.schwierigkeit].name}</dd>
-        <dt>Länge</dt><dd>${meter(v.laenge)}</dd>
-        <dt>Höhenmeter</dt><dd>${meter(v.hoehenmeter)}</dd>
-        <dt>Gefälle (steile Stellen)</dt><dd>${prozent(v.gefaelleP90)}</dd>
-        <dt>Kosten</dt><dd><b>${euro(v.kosten)}</b></dd></dl>
+      html += `<p class="untertitel"><span class="punkt" style="background:${SCHWIERIGKEITEN[v.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[v.schwierigkeit].name}</p>
+        ${kenn([[kurzMeter(v.laenge), 'Länge'], [meter(v.hoehenmeter), 'Höhe'], [prozent(v.gefaelleP90), 'Gefälle']])}
+        ${preisZeile(v.kosten)}
         ${v.fehler ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}`;
     }
     if (spiel.punkte.length) {
-      html += `<div class="zeile">
-        ${spiel.punkte.length >= 2 ? '<button data-aktion="bauen" class="primaer">Bauen</button>' : ''}
-        <button data-aktion="punkt-zurueck">Punkt zurück</button>
-        <button data-aktion="abbrechen">Abbrechen</button></div>`;
+      html += `<div class="zeile"><button data-aktion="punkt-zurueck">Zurück</button>
+        ${spiel.punkte.length >= 2 ? '<button data-aktion="bauen" class="primaer">Bauen</button>' : '<button data-aktion="abbrechen">Abbrechen</button>'}</div>`;
     }
   } else if (spiel.auswahl) {
     html += auswahlInfo();
-  } else {
-    const titel = { ansehen: 'Ansehen', eingang: 'Eingang', abriss: 'Abreißen' }[w] || GEBAEUDE[w]?.name;
-    html += `<h3>${titel}</h3><p>${hilfeText(w)}</p>`;
-    if (state.eingang === null) html += '<p class="hinweis">Tipp: Setze zuerst den Eingang 🅿️ ins Tal.</p>';
+  } else if (w !== 'ansehen') {
+    const g = GEBAEUDE[w];
+    const titel = { eingang: 'Eingang', abriss: 'Abreißen' }[w] || g?.name;
+    html += `<h3>${titel}</h3><p class="untertitel">${hilfeText(w)}</p>${g ? preisZeile(g.kosten) : ''}`;
   }
   $('info').innerHTML = html;
-  zeigeStatistik();
+  $('seite').hidden = !html;
 }
 
 function auswahlInfo() {
@@ -898,39 +917,30 @@ function auswahlInfo() {
   const a = spiel.auswahl;
   const ding = finde(a);
   if (!ding) return '';
-  let html = `<h3>${esc(ding.name)} <button data-aktion="umbenennen" class="klein" data-tip="Umbenennen">✏️</button>
-    <button data-aktion="hinfliegen" class="klein" data-tip="Hinfliegen">🔎</button></h3>`;
+  let html = `<h3>${esc(ding.name)}<button data-aktion="umbenennen" data-tip="Umbenennen">${symbol('stift')}</button><button data-aktion="hinfliegen" data-tip="Hinfliegen">${symbol('lupe')}</button></h3>`;
   if (a.art === 'lift') {
     const t = LIFT_TYPEN[ding.typ];
     const schlange = spiel.tag?.schlangen.get(`${ding.id}:1`)?.length ?? 0;
     const minuten = Math.round((schlange * 60) / t.kapazitaet);
-    html += `<dl class="werte">
-      <dt>Typ</dt><dd>${t.name}</dd>
-      <dt>Länge</dt><dd>${meter(ding.laenge)}</dd>
-      <dt>Höhenmeter</dt><dd>${meter(ding.hoehenmeter)}</dd>
-      <dt>Kapazität</dt><dd>${t.kapazitaet.toLocaleString('de-DE')} Pers./h</dd>
-      <dt>Fahrzeit</dt><dd>${Math.round(ding.laenge / t.tempo / 60)} min</dd>
-      <dt>Betrieb</dt><dd>${euro(t.betrieb)} pro Tag</dd></dl>
-      <div class="schlange"><span>Schlange: ${schlange} Gäste (≈ ${minuten} min)</span>
-        <span class="schlange-balken"><span style="width:${Math.min(100, minuten * 5)}%;background:${minuten > 15 ? 'var(--gefahr)' : minuten > 6 ? '#f59f00' : 'var(--ok)'}"></span></span></div>`;
+    html += `<p class="untertitel">${t.name}</p>
+      ${kenn([[kurzMeter(ding.laenge), 'Länge'], [meter(ding.hoehenmeter), 'Höhe'], [t.kapazitaet.toLocaleString('de-DE'), 'Pers./h']])}
+      <div class="schlange">${schlange ? `${schlange} warten, etwa ${minuten} min` : 'Keine Schlange'}
+        <span class="schlange-balken"><span class="${minuten > 15 ? 'voll' : ''}" style="width:${Math.min(100, minuten * 5)}%"></span></span></div>`;
     const v = aufruestVorschau(state, ding.id);
     if (v.neu) {
-      html += `<div class="kasten"><b>Aufrüsten zum ${LIFT_TYPEN[v.neu].name}</b>
-        <p class="leise">${LIFT_TYPEN[v.neu].kapazitaet.toLocaleString('de-DE')} Pers./h statt ${t.kapazitaet.toLocaleString('de-DE')}. Die Hälfte des alten Werts wird angerechnet.</p>
-        ${v.fehler ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}
-        <button data-aktion="aufruesten" class="primaer" ${v.fehler ? 'disabled' : ''}>Aufrüsten für ${euro(v.kosten)}</button></div>`;
+      const gesperrt = !freigeschaltet(state, v.neu);
+      html += `<hr class="trennlinie"><div class="preis-zeile"><span>Aufrüsten: ${LIFT_TYPEN[v.neu].name}</span><b>${gesperrt ? `ab Stufe ${FREISCHALTUNG[v.neu]}` : euro(v.kosten)}</b></div>
+        ${v.fehler && !gesperrt ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}
+        ${gesperrt ? '' : `<button data-aktion="aufruesten" class="gross primaer" ${v.fehler ? 'disabled' : ''}>Aufrüsten</button>`}`;
     }
   } else if (a.art === 'piste') {
-    html += `<dl class="werte">
-      <dt>Schwierigkeit</dt><dd><span class="punkt" style="background:${SCHWIERIGKEITEN[ding.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[ding.schwierigkeit].name}</dd>
-      <dt>Länge</dt><dd>${meter(ding.laenge)}</dd>
-      <dt>Höhenmeter</dt><dd>${meter(ding.hoehenmeter)}</dd>
-      <dt>Pflege</dt><dd>${euro(ding.laenge * PISTE_PFLEGE_PRO_METER)} pro Tag</dd></dl>`;
+    html += `<p class="untertitel"><span class="punkt" style="background:${SCHWIERIGKEITEN[ding.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[ding.schwierigkeit].name}</p>
+      ${kenn([[kurzMeter(ding.laenge), 'Länge'], [meter(ding.hoehenmeter), 'Höhe'], [euro(ding.laenge * PISTE_PFLEGE_PRO_METER), 'Pflege/Tag']])}`;
   } else if (a.art === 'gebaeude') {
     const g = GEBAEUDE[ding.typ];
-    html += `<p>${esc(g.text)}</p><dl class="werte"><dt>Betrieb</dt><dd>${euro(g.betrieb)} pro Tag</dd></dl>`;
+    html += `<p class="untertitel">${esc(g.name)} · ${euro(g.betrieb)} pro Tag</p>`;
   }
-  html += `<button data-aktion="abreissen" class="gefahr">Abreißen (+${euro((ding.wert || 0) * ABRISS_ERSTATTUNG)})</button>`;
+  html += `<button data-aktion="abreissen" class="gross gefahr">Abreißen</button>`;
   return html;
 }
 
@@ -940,30 +950,30 @@ function zeigeStatistik() {
   const proFarbe = (f) => state.pisten.filter((p) => p.schwierigkeit === f).reduce((s, p) => s + p.laenge, 0);
   const kapazitaet = state.lifte.reduce((s, l) => s + LIFT_TYPEN[l.typ].kapazitaet, 0);
   const kosten = tagesKosten(state);
-  $('statistik').innerHTML = `<dl class="werte">
-    <dt>Pisten</dt><dd>${km(pistenKm(state) * 1000)}</dd>
-    <dt>&nbsp;</dt><dd><span class="punkt" style="background:${SCHWIERIGKEITEN.blau.farbe}"></span>${km(proFarbe('blau'))}
-      <span class="punkt" style="background:${SCHWIERIGKEITEN.rot.farbe}"></span>${km(proFarbe('rot'))}
-      <span class="punkt" style="background:${SCHWIERIGKEITEN.schwarz.farbe}"></span>${km(proFarbe('schwarz'))}</dd>
-    <dt>Lifte</dt><dd>${state.lifte.length} · ${kapazitaet.toLocaleString('de-DE')} Pers./h</dd>
-    <dt>Kosten pro Tag</dt><dd>${euro(kosten.summe)}</dd>
-    <dt>Erwartete Gäste</dt><dd>${erwarteteGaeste(state)} (max. ${parkplaetze(state)} Parkplätze)</dd>
-    ${state.kredit ? `<dt>Kredit</dt><dd class="minus">${euro(state.kredit)}</dd>` : ''}
-    <dt>Höhe</dt><dd>${meter(spiel.gel.min)} bis ${meter(spiel.gel.max)}</dd>
-    <dt>Saison ${state.saison}</dt><dd>Tag ${state.tag} von ${SAISON_TAGE}</dd></dl>`;
+  const farben = ['blau', 'rot', 'schwarz'].map((f) => `<span class="punkt" style="background:${SCHWIERIGKEITEN[f].farbe}"></span>${km(proFarbe(f))}`).join(' &nbsp;');
+  $('statistik').innerHTML = `${kenn([[km(pistenKm(state) * 1000), 'Pisten'], [state.lifte.length, 'Lifte'], [erwarteteGaeste(state), 'Gäste erwartet']])}
+    <dl class="werte">
+      <dt>Pisten</dt><dd>${farben}</dd>
+      <dt>Förderleistung</dt><dd>${kapazitaet.toLocaleString('de-DE')} Pers./h</dd>
+      <dt>Parkplätze</dt><dd>${parkplaetze(state).toLocaleString('de-DE')}</dd>
+      <dt>Kosten pro Tag</dt><dd>${euro(kosten.summe)}</dd>
+      ${state.kredit ? `<dt>Kredit</dt><dd class="minus">${euro(state.kredit)}</dd>` : ''}
+      <dt>Höhe</dt><dd>${meter(spiel.gel.min)} – ${meter(spiel.gel.max)}</dd>
+      <dt>Saison ${state.saison}</dt><dd>Tag ${state.tag} von ${SAISON_TAGE}</dd>
+    </dl>`;
 }
 
 // ----- Ziele, Bank -----
 
 $('ziele-knopf').addEventListener('click', () => {
   const { state } = spiel;
-  let html = '<h2>🏆 Ziele</h2>';
+  let html = '<h2>Ziele</h2>';
   if (state.modus === 'szenario') {
     const st = szenarioStand(state);
-    html += `<h3>${esc(st.szenario.name)} <span class="sterne">${sterneText(st.sterne)}</span></h3>
-      <p class="leise">Noch ${st.tageUebrig} Tage</p>
+    html += `${sterneText(st.sterne, st.ziele.length)}
+      <p class="leise klein">${esc(st.szenario.name)} · noch ${st.tageUebrig} Tage</p>
       ${st.ziele.map((z) => `<div class="ziel ${z.erreicht ? 'erreicht' : ''}">
-        <span>${z.erreicht ? '✅' : '⬜'} ${esc(z.text)}</span>
+        <span class="ziel-text">${symbol(z.erreicht ? 'haken' : 'flagge')}${esc(z.text)}</span>
         <span class="leise">${z.aktuell.toLocaleString('de-DE')} / ${z.ziel.toLocaleString('de-DE')} ${z.einheit || ''}</span>
         <span class="schlange-balken"><span style="width:${Math.min(100, (z.aktuell / z.ziel) * 100)}%"></span></span>
       </div>`).join('')}`;
@@ -973,13 +983,13 @@ $('ziele-knopf').addEventListener('click', () => {
     const naechste = STUFEN[s];
     const frei = Object.entries(FREISCHALTUNG).filter(([, st]) => st === s + 1).map(([k]) => LIFT_TYPEN[k]?.name || GEBAEUDE[k]?.name);
     html += `<h3>Stufe ${s}</h3>
-      ${naechste ? `<p>Noch ${(naechste - state.gesamt.gaeste).toLocaleString('de-DE')} Gäste bis Stufe ${s + 1}${frei.length ? `: ${frei.join(', ')}` : ''}.</p>` : '<p>Höchste Stufe erreicht.</p>'}
+      ${naechste ? `<p class="klein">Noch ${(naechste - state.gesamt.gaeste).toLocaleString('de-DE')} Gäste bis Stufe ${s + 1}${frei.length ? ` · ${frei.join(', ')}` : ''}</p>` : '<p class="klein">Höchste Stufe erreicht.</p>'}
       <span class="schlange-balken"><span style="width:${stufenFortschritt(state) * 100}%"></span></span>`;
   }
-  html += `<h3>Erfolge (${(state.erfolge || []).length} von ${ERFOLGE.length})</h3><div class="erfolge">
+  html += `<h3>Erfolge · ${(state.erfolge || []).length} von ${ERFOLGE.length}</h3><div class="erfolge">
     ${ERFOLGE.map((e) => {
       const da = (state.erfolge || []).includes(e.id);
-      return `<div class="erfolg ${da ? 'da' : ''}"><b>${da ? '🏆' : '🔒'} ${esc(e.name)}</b><span>${esc(e.text)}</span></div>`;
+      return `<div class="erfolg ${da ? 'da' : ''}"><b>${symbol(da ? 'ziele' : 'schloss')}${esc(e.name)}</b><span>${esc(e.text)}</span></div>`;
     }).join('')}</div>
     <button class="gross primaer" data-schliessen>Schließen</button>`;
   zeigeDialog('ziele', html);
@@ -988,24 +998,24 @@ $('ziele-knopf').addEventListener('click', () => {
 function zeigeBank() {
   const { state } = spiel;
   if (istSandbox(state)) return meldung('Im Sandkasten ist Geld unbegrenzt.', 'info');
-  zeigeDialog('bank', `<h2>🏦 Bank</h2>
-    <dl class="werte">
-      <dt>Kontostand</dt><dd>${euro(state.geld)}</dd>
-      <dt>Kredit</dt><dd>${euro(state.kredit)}</dd>
-      <dt>Kreditrahmen</dt><dd>${euro(kreditRahmen(state))}</dd>
-      <dt>Zinsen</dt><dd>${(KREDIT_ZINS_TAG * 100).toLocaleString('de-DE')} % pro Tag (${euro(state.kredit * KREDIT_ZINS_TAG)})</dd>
-    </dl>
+  zeigeDialog('bank', `<h2>Bank</h2>
+    ${kenn([[kurzEuro(state.geld), 'Kontostand'], [kurzEuro(state.kredit), 'Kredit'], [kurzEuro(kreditRahmen(state)), 'Rahmen']])}
+    <p class="leise klein">Zinsen ${(KREDIT_ZINS_TAG * 100).toLocaleString('de-DE')} % pro Tag</p>
     <div class="zeile">
       <button data-bank="nehmen" data-betrag="500000">+500.000 €</button>
       <button data-bank="nehmen" data-betrag="1000000">+1 Mio. €</button>
     </div>
     <div class="zeile">
-      <button data-bank="tilgen" data-betrag="500000" ${state.kredit ? '' : 'disabled'}>500.000 € tilgen</button>
+      <button data-bank="tilgen" data-betrag="500000" ${state.kredit ? '' : 'disabled'}>−500.000 €</button>
       <button data-bank="tilgen" data-betrag="${state.kredit}" ${state.kredit ? '' : 'disabled'}>Alles tilgen</button>
     </div>
     <button class="gross primaer" data-schliessen>Schließen</button>`);
 }
-$('bank-knopf').addEventListener('click', zeigeBank);
+$('bank-knopf').addEventListener('click', () => {
+  $('menue-dialog').close();
+  zeigeBank();
+});
+$('geld-box').addEventListener('click', zeigeBank);
 $('bank').addEventListener('click', (e) => {
   const b = e.target.closest('[data-bank]');
   if (!b) return;
@@ -1017,7 +1027,6 @@ $('bank').addEventListener('click', (e) => {
   speicher.speichere(spiel.state);
   pruefeFortschritt();
   zeigeBank();
-  zeigeStatistik();
 });
 
 // ----- Tagesablauf -----
@@ -1054,16 +1063,20 @@ function schleife(jetzt) {
 function aktualisiereLeiste() {
   const { state, tag } = spiel;
   const heute = tag ? tag.einnahmen.tickets + tag.einnahmen.huetten + tag.einnahmen.verleih + tag.einnahmen.skischule : 0;
-  $('geld').textContent = istSandbox(state) ? '∞' : euro(state.geld);
-  $('geld-box').dataset.tip = heute ? `Kontostand. Heute schon +${euro(heute)}, gebucht wird abends.` : 'Kontostand. Einnahmen des Tages werden abends gebucht.';
+  const geld = istSandbox(state) ? 'Unbegrenzt' : kurzEuro(state.geld);
+  if ($('geld').textContent !== geld) $('geld').textContent = geld;
+  $('geld-box').dataset.tip = heute ? `Heute +${euro(heute)}, gebucht am Abend` : 'Kontostand';
   $('datum').textContent = datumText(state);
   $('uhr').textContent = tag ? uhrzeit(tag.zeit) : '08:30';
   const w = WETTER[state.wetter];
-  $('wetter').textContent = `${w.symbol} ${w.name}`;
-  $('gaeste').textContent = tag ? `${anzahlAufDemBerg(tag)} / ${tag.gaeste.length}` : '0';
-  $('ruf').textContent = `${Math.round(state.ruf * 100)} %`;
+  if ($('wetter').dataset.symbol !== w.symbol) {
+    $('wetter').dataset.symbol = w.symbol;
+    $('wetter').title = w.name;
+    fuelleSymbole($('wetter').parentElement);
+  }
+  $('gaeste').textContent = tag ? anzahlAufDemBerg(tag) : 0;
+  $('ruf').textContent = Math.round(state.ruf * 100);
   $('stufe-box').hidden = state.modus !== 'karriere';
-  $('stufe').textContent = `Stufe ${stufe(state)}`;
   $('stufe-fortschritt').style.width = `${stufenFortschritt(state) * 100}%`;
   $('bank-knopf').hidden = istSandbox(state);
   aktualisiereTicker();
@@ -1073,18 +1086,18 @@ function aktualisiereLeiste() {
 function tickerText() {
   const { state, tag } = spiel;
   if (!$('tutorial').hidden) return '';
-  if (state.eingang === null) return 'Setze zuerst einen Eingang mit Parkplatz ins Tal.';
-  if (!state.lifte.length) return 'Baue einen Lift vom Eingang den Berg hinauf.';
-  if (!state.pisten.length) return 'Zeichne eine Piste von der Bergstation zurück ins Tal.';
-  if (!state.pisten.some((p) => p.schwierigkeit === 'blau')) return 'Anfänger brauchen eine blaue Piste mit wenig Gefälle.';
+  if (state.eingang === null) return 'Setze zuerst einen Eingang ins Tal.';
+  if (!state.lifte.length) return 'Baue einen Lift vom Eingang bergauf.';
+  if (!state.pisten.length) return 'Zeichne eine Piste zurück ins Tal.';
+  if (!state.pisten.some((p) => p.schwierigkeit === 'blau')) return 'Anfänger brauchen eine blaue Piste.';
   if (tag) {
     for (const l of state.lifte) {
       const n = (tag.schlangen.get(`${l.id}:1`)?.length || 0);
-      if ((n * 3600) / LIFT_TYPEN[l.typ].kapazitaet > 20 * 60) return `Lange Schlange am ${l.name}. Rüste ihn auf oder baue einen zweiten Lift.`;
+      if ((n * 3600) / LIFT_TYPEN[l.typ].kapazitaet > 20 * 60) return `Lange Schlange am ${l.name}.`;
     }
   }
-  if (parkplatzVoll(state) && !istSandbox(state)) return 'Der Parkplatz ist voll. Ein Parkhaus lässt mehr Gäste herein.';
-  if (!tag && spiel.tempo === 0) return 'Drücke ▶, um den Skitag zu starten.';
+  if (parkplatzVoll(state) && !istSandbox(state)) return 'Der Parkplatz ist voll.';
+
   return '';
 }
 
@@ -1097,24 +1110,6 @@ function aktualisiereTicker() {
   $('ticker').hidden = !text;
 }
 
-$('zoom-rein').addEventListener('click', () => {
-  klang.klick();
-  ansicht.zoomeWeich(1.4, karte.clientWidth / 2, karte.clientHeight / 2);
-});
-$('zoom-raus').addEventListener('click', () => {
-  klang.klick();
-  ansicht.zoomeWeich(1 / 1.4, karte.clientWidth / 2, karte.clientHeight / 2);
-});
-function zeigeTonKnopf() {
-  $('ton-knopf').textContent = tonAn() ? '🔊' : '🔇';
-}
-$('ton-knopf').addEventListener('click', () => {
-  setzeTon(!tonAn());
-  zeigeTonKnopf();
-  klang.klick();
-});
-zeigeTonKnopf();
-
 function tagesende() {
   const { state, tag } = spiel;
   const { bericht, saisonEnde } = beendeTag(state, tag);
@@ -1126,28 +1121,30 @@ function tagesende() {
   const w = WETTER[bericht.wetter];
   const zeile = (name, wert, klasse = '') => (wert ? `<dt>${name}</dt><dd class="${klasse}">${euro(wert)}</dd>` : '');
   zeigeDialog('bericht', `
-    <h2>Tagesbericht · Tag ${bericht.tag}</h2>
-    <p class="leise">${w.symbol} ${w.name}</p>
+    <h2>Tag ${bericht.tag}</h2>
     <div class="kacheln">
       <div><b>${bericht.gaeste}</b><span>Gäste</span></div>
-      <div><b>${bericht.fahrten.toLocaleString('de-DE')}</b><span>Abfahrten</span></div>
-      <div><b>${bericht.zufriedenheit === null ? '–' : prozent(bericht.zufriedenheit * 100)}</b><span>Zufriedenheit</span></div>
-      <div><b>${(bericht.wartezeit / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min</b><span>Ø Warten pro Lift</span></div>
+      <div><b class="${gewinn >= 0 ? 'plus' : 'minus'}">${istSandbox(state) ? '–' : kurzEuro(gewinn)}</b><span>Ergebnis</span></div>
+      <div><b>${bericht.zufriedenheit === null ? '–' : prozent(bericht.zufriedenheit * 100)}</b><span>Zufrieden</span></div>
     </div>
-    <dl class="werte">
-      ${zeile('Tickets', bericht.einnahmenTickets)}
-      ${zeile('Hütten', bericht.einnahmenHuetten)}
-      ${zeile('Skiverleih', bericht.einnahmenVerleih)}
-      ${zeile('Skischule', bericht.einnahmenSkischule)}
-      ${zeile('Lifte', -bericht.kosten.lifte)}
-      ${zeile('Pistenpflege', -bericht.kosten.pflege)}
-      ${zeile('Gebäude', -bericht.kosten.gebaeude)}
-      ${zeile('Zinsen', -bericht.kosten.zinsen)}
-      <dt><b>Ergebnis</b></dt><dd><b class="${gewinn >= 0 ? 'plus' : 'minus'}">${istSandbox(state) ? '–' : euro(gewinn)}</b></dd>
-      <dt>Ruf</dt><dd>${prozent(bericht.ruf * 100)}</dd>
-    </dl>
-    ${bericht.hinweise.length ? `<ul class="hinweise">${bericht.hinweise.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : '<p>Keine Beschwerden. 👍</p>'}
-    ${saisonEnde ? `<div class="hinweis"><b>Die Saison ist vorbei!</b> Bisher ${state.gesamt.gaeste.toLocaleString('de-DE')} Gäste, Einnahmen ${euro(state.gesamt.einnahmen)}, Ausgaben ${euro(state.gesamt.ausgaben)}. Weiter geht es mit Saison ${state.saison}.</div>` : ''}
+    ${bericht.hinweise.length ? `<ul class="hinweise">${bericht.hinweise.slice(0, 2).map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
+    ${saisonEnde ? `<p class="hinweis">Die Saison ist vorbei. Weiter mit Saison ${state.saison}.</p>` : ''}
+    <details><summary>Einzelheiten</summary>
+      <dl class="werte">
+        ${zeile('Tickets', bericht.einnahmenTickets)}
+        ${zeile('Hütten', bericht.einnahmenHuetten)}
+        ${zeile('Skiverleih', bericht.einnahmenVerleih)}
+        ${zeile('Skischule', bericht.einnahmenSkischule)}
+        ${zeile('Lifte', -bericht.kosten.lifte)}
+        ${zeile('Pistenpflege', -bericht.kosten.pflege)}
+        ${zeile('Gebäude', -bericht.kosten.gebaeude)}
+        ${zeile('Zinsen', -bericht.kosten.zinsen)}
+        <dt>Abfahrten</dt><dd>${bericht.fahrten.toLocaleString('de-DE')}</dd>
+        <dt>Warten pro Lift</dt><dd>${(bericht.wartezeit / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min</dd>
+        <dt>Ruf</dt><dd>${prozent(bericht.ruf * 100)}</dd>
+        <dt>Wetter</dt><dd>${w.name}</dd>
+      </dl>
+    </details>
     <button class="gross primaer" data-schliessen>Nächster Tag</button>`);
   pruefeFortschritt();
 }
@@ -1177,16 +1174,13 @@ for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'],
     speichereOptionen();
   });
 }
-$('opt-ton').addEventListener('change', () => {
-  setzeTon($('opt-ton').checked);
-  zeigeTonKnopf();
-});
+$('opt-ton').addEventListener('change', () => setzeTon($('opt-ton').checked));
 $('m-schliessen').addEventListener('click', () => $('menue-dialog').close());
 $('m-speichern').addEventListener('click', () => {
   spiel.state.zuletzt = Date.now();
   speicher.speichere(spiel.state);
   $('menue-dialog').close();
-  meldung('Gespeichert. Die Einnahmen des laufenden Tages werden erst am Abend gebucht.', 'ok');
+  meldung('Gespeichert.', 'ok');
 });
 $('m-hilfe').addEventListener('click', () => {
   $('menue-dialog').close();
@@ -1214,5 +1208,6 @@ window.addEventListener('beforeunload', () => {
 // Testhilfe für Browser-Tests: Zugriff auf den Spielzustand.
 window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht };
 
+fuelleSymbole();
 zeigeStart();
 requestAnimationFrame(schleife);

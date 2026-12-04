@@ -98,9 +98,9 @@ export function reliefKachel(hoehen, z, lat) {
       const dx = ((at(x + 1, y) - at(x - 1, y)) / (2 * res)) * ueberhoehung;
       const dy = ((at(x, y + 1) - at(x, y - 1)) / (2 * res)) * ueberhoehung;
       const licht = schattierung(dx, dy);
-      const [r, g, b] = h <= 0 ? [150, 190, 225] : hoehenFarbe(h);
+      const [r, g, b] = h <= 0 ? [205, 218, 232] : hoehenFarbe(h);
       const i = (y * 256 + x) * 4;
-      const f = h <= 0 ? 1 : 0.45 + 0.75 * licht;
+      const f = h <= 0 ? 1 : 0.62 + 0.5 * licht;
       d[i] = Math.min(255, r * f);
       d[i + 1] = Math.min(255, g * f);
       d[i + 2] = Math.min(255, b * f);
@@ -123,13 +123,14 @@ export function schattierung(dx, dy) {
   return Math.max(0, (nx * lx + ny * ly + nz * lz) / len);
 }
 
+// Ruhige, entsättigte Farben: Tal hellgrau-grün, darüber Stein, oben Schnee.
 const STUFEN = [
-  [0, [120, 170, 110]],
-  [500, [165, 190, 120]],
-  [1000, [200, 195, 140]],
-  [1600, [185, 160, 125]],
-  [2200, [175, 170, 170]],
-  [2800, [240, 244, 250]],
+  [0, [214, 222, 212]],
+  [600, [222, 224, 214]],
+  [1200, [224, 221, 214]],
+  [1800, [216, 214, 214]],
+  [2400, [234, 237, 243]],
+  [3000, [250, 251, 253]],
 ];
 
 export function hoehenFarbe(h) {

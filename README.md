@@ -8,7 +8,7 @@ Baue dein eigenes Skigebiet auf **echtem Gelände**, an jedem Ort der Welt. Komp
    - **Karriere:** klein anfangen, mit mehr Gästen steigen die Stufen und neue Anlagen werden freigeschaltet.
    - **Sandkasten:** unbegrenztes Geld, alles frei.
    - **Szenarien:** Aufgaben an echten Bergen mit Zeitlimit und bis zu drei Sternen.
-2. **Gebiet wählen:** Auf der Reliefkarte einen Ort suchen, einen Vorschlag antippen oder Koordinaten eingeben. Das Quadrat (2 bis 8 km) wird dein Skigebiet.
+2. **Gebiet wählen:** Frei über die Weltkarte scrollen und zoomen, einen Ort suchen oder einen Vorschlag antippen. Das Quadrat (2 bis 30 km) wird dein Skigebiet; große Gebiete bekommen ein feineres Höhenraster.
 3. **Bauen:**
    - 🅿️ **Eingang** im Tal, dazu **Parkhaus** für mehr Gäste.
    - **Lifte:** Schlepplift, Sessellift, Kabinenbahn, jeweils aufrüstbar.
@@ -18,7 +18,7 @@ Baue dein eigenes Skigebiet auf **echtem Gelände**, an jedem Ort der Welt. Komp
 5. **Wirtschaft:** Ticketpreis, Betriebskosten, Kredit mit Zinsen, Ertrag während der Abwesenheit.
 6. **Ziele:** Erfolge, Stufen, Szenario-Sterne.
 
-**Ansichten:** 2D-Pistenkarte mit Reliefschattierung und Höhenlinien oder 3D-Ansicht in Low-Poly mit freier Kamera, Iso-Ansicht und Tilt-Shift. Gebaut werden kann in beiden.
+**Ansichten:** 2D-Pistenkarte mit Reliefschattierung und Höhenlinien oder 3D-Ansicht als Diorama mit freier Kamera, Iso-Ansicht und Tilt-Shift. Gebaut werden kann in beiden.
 
 **Spielgefühl:** Tag-Nacht-Licht, Schneefall und Sturm, Kamera mit Easing, Aufploppen neuer Anlagen, Staubwolken, Konfetti, fliegende Geldbeträge, umlaufende Kabinen, Töne (Web Audio), Tooltips, Tutorial, Bottom Sheet auf dem Handy.
 

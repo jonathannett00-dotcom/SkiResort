@@ -72,7 +72,7 @@ export class Effekte {
   }
 
   konfetti(breite) {
-    const farben = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#ff922b'];
+    const farben = ['#b48c4f', '#efe4d1', '#1c2436', '#ffffff', '#8b93a5', '#d9c19a'];
     for (let i = 0; i < 140; i++) {
       this.partikel.push({
         x: Math.random() * breite, y: -10 - Math.random() * 120, vx: (Math.random() - 0.5) * 80, vy: 60 + Math.random() * 120,
@@ -82,7 +82,7 @@ export class Effekte {
     }
   }
 
-  betrag(x, y, text, farbe = '#2b8a3e') {
+  betrag(x, y, text, farbe = '#1c2436') {
     if (this.texte.length > 40) return;
     this.texte.push({ x, y, text, farbe, alter: 0, leben: 1.3 });
   }
@@ -115,7 +115,7 @@ export class Effekte {
       }
     }
     ctx.globalAlpha = 1;
-    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.font = '600 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     for (const t of this.texte) {
       const f = t.alter / t.leben;
@@ -137,7 +137,7 @@ export class Effekte {
   }
 
   /** Schneefall über den ganzen Bildschirm; staerke 0 bis 1, wind in px/s. */
-  zeichneSchnee(ctx, w, h, dt, staerke, wind) {
+  zeichneSchnee(ctx, w, h, dt, staerke, wind, farbe = 'rgba(255,255,255,0.85)') {
     const ziel = Math.round(staerke * 260 * Math.min(2, (w * h) / 900_000));
     if (this.schneeFlaeche && Math.abs(this.schneeFlaeche - w) > 50) {
       for (const s of this.schnee) s.x = Math.random() * w;
@@ -147,7 +147,7 @@ export class Effekte {
       this.schnee.push({ x: Math.random() * w, y: Math.random() * h, v: 30 + Math.random() * 50, r: 0.8 + Math.random() * 2, phase: Math.random() * 6 });
     }
     if (this.schnee.length > ziel) this.schnee.length = ziel;
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillStyle = farbe;
     for (const s of this.schnee) {
       s.y += s.v * dt;
       s.x += (wind + Math.sin(this.zeit * 1.5 + s.phase) * 12) * dt;
@@ -169,10 +169,10 @@ export class Effekte {
  * Morgens kühl, mittags klar, abends goldenes Licht und Dämmerung.
  */
 export function tageslicht(anteil) {
-  if (anteil < 0.12) return { farbe: '70, 110, 200', staerke: 0.22 * (1 - anteil / 0.12) + 0.04 };
-  if (anteil < 0.7) return { farbe: '255, 255, 255', staerke: 0 };
-  if (anteil < 0.9) return { farbe: '255, 150, 60', staerke: ((anteil - 0.7) / 0.2) * 0.2 };
-  return { farbe: '60, 40, 120', staerke: 0.2 + ((anteil - 0.9) / 0.1) * 0.2 };
+  if (anteil < 0.1) return { farbe: '120, 140, 200', staerke: 0.07 * (1 - anteil / 0.1) };
+  if (anteil < 0.72) return { farbe: '255, 255, 255', staerke: 0 };
+  if (anteil < 0.9) return { farbe: '230, 170, 110', staerke: ((anteil - 0.72) / 0.18) * 0.08 };
+  return { farbe: '70, 60, 120', staerke: 0.08 + ((anteil - 0.9) / 0.1) * 0.1 };
 }
 
 /**

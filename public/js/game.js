@@ -26,13 +26,13 @@ export const LIFT_TYPEN = {
 export const PISTE_PRO_METER = 80;
 export const PISTE_PFLEGE_PRO_METER = 0.25; // pro Tag
 export const GEBAEUDE = {
-  huette: { name: 'Hütte', symbol: '🍲', kosten: 300_000, betrieb: 800, ausgabe: 16, ort: 'knoten',
+  huette: { name: 'Hütte', symbol: 'huette', kosten: 300_000, betrieb: 800, ausgabe: 16, ort: 'knoten',
     text: 'Gäste kehren ab Mittag ein und geben im Schnitt 16 € aus.' },
-  verleih: { name: 'Skiverleih', symbol: '🎿', kosten: 250_000, betrieb: 600, ausgabe: 22, anteil: 0.3, ort: 'eingang',
+  verleih: { name: 'Skiverleih', symbol: 'verleih', kosten: 250_000, betrieb: 600, ausgabe: 22, anteil: 0.3, ort: 'eingang',
     text: 'Etwa jeder dritte Gast leiht Ausrüstung für 22 €. Steht am Eingang.' },
-  skischule: { name: 'Skischule', symbol: '🧑‍🏫', kosten: 400_000, betrieb: 1200, ausgabe: 45, anteil: 0.35, ort: 'knoten',
+  skischule: { name: 'Skischule', symbol: 'skischule', kosten: 400_000, betrieb: 1200, ausgabe: 45, anteil: 0.35, ort: 'knoten',
     text: 'Anfänger buchen Kurse für 45 €, sind zufriedener und es kommen mehr Familien.' },
-  parkhaus: { name: 'Parkhaus', symbol: '🅿️', kosten: 900_000, betrieb: 500, plaetze: 900, ort: 'eingang',
+  parkhaus: { name: 'Parkhaus', symbol: 'parkhaus', kosten: 900_000, betrieb: 500, plaetze: 900, ort: 'eingang',
     text: 'Mehr Parkplätze: 900 Gäste zusätzlich pro Tag. Steht am Eingang.' },
 };
 export const HUETTE = GEBAEUDE.huette;
@@ -40,10 +40,10 @@ export const PARKPLATZ_BASIS = 500;
 export const ABRISS_ERSTATTUNG = 0.3;
 
 export const WETTER = {
-  sonne: { name: 'Sonnig', symbol: '☀️', nachfrage: 1.15 },
-  wolken: { name: 'Bewölkt', symbol: '☁️', nachfrage: 1.0 },
-  neuschnee: { name: 'Neuschnee', symbol: '🌨️', nachfrage: 1.25 },
-  sturm: { name: 'Sturm', symbol: '🌬️', nachfrage: 0.45 },
+  sonne: { name: 'Sonnig', symbol: 'sonne', nachfrage: 1.15 },
+  wolken: { name: 'Bewölkt', symbol: 'wolken', nachfrage: 1.0 },
+  neuschnee: { name: 'Neuschnee', symbol: 'neuschnee', nachfrage: 1.25 },
+  sturm: { name: 'Sturm', symbol: 'sturm', nachfrage: 0.45 },
 };
 
 const WOCHENTAGE = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
