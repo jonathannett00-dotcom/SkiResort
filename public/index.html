@@ -10,13 +10,36 @@
 <body>
   <!-- Startseite -->
   <section id="start" class="bildschirm aktiv">
+    <canvas id="start-schnee" class="start-schnee"></canvas>
     <div class="start-karte">
       <h1>⛷️ SkiResort</h1>
       <p class="unterzeile">Baue dein eigenes Skigebiet, auf echtem Gelände an jedem Ort der Welt.</p>
-      <button id="neu" class="gross primaer">Neues Skigebiet</button>
+      <div class="modi">
+        <button class="modus" data-modus="karriere">
+          <span class="modus-symbol">🏔️</span><b>Karriere</b>
+          <span>Klein anfangen, wachsen, neue Anlagen freischalten.</span>
+        </button>
+        <button class="modus" data-modus="sandbox">
+          <span class="modus-symbol">🏖️</span><b>Sandkasten</b>
+          <span>Unbegrenztes Geld, alles freigeschaltet. Einfach bauen.</span>
+        </button>
+        <button class="modus" data-modus="szenarien">
+          <span class="modus-symbol">⭐</span><b>Szenarien</b>
+          <span>Aufgaben an berühmten Bergen, bis zu drei Sterne.</span>
+        </button>
+      </div>
       <h2>Deine Skigebiete</h2>
       <ul id="spielliste" class="spielliste"></ul>
       <p id="keine-spiele" class="leise">Noch keine Skigebiete gespeichert.</p>
+    </div>
+  </section>
+
+  <!-- Szenario-Auswahl -->
+  <section id="szenarien" class="bildschirm">
+    <div class="start-karte breit">
+      <button id="szenarien-zurueck" class="klein">← Zurück</button>
+      <h2>Szenarien</h2>
+      <div id="szenario-liste" class="szenario-liste"></div>
     </div>
   </section>
 
@@ -58,33 +81,52 @@
   <!-- Spiel -->
   <section id="spiel" class="bildschirm">
     <header class="leiste">
-      <button id="menue" class="klein" title="Menü">☰</button>
+      <button id="menue" class="klein" data-tip="Menü und Einstellungen">☰</button>
       <b id="spiel-name"></b>
-      <span class="wert" title="Kontostand">💶 <b id="geld"></b></span>
-      <span class="wert" title="Datum">📅 <span id="datum"></span></span>
-      <span class="wert" title="Uhrzeit">🕒 <span id="uhr"></span></span>
-      <span class="wert" id="wetter" title="Wetter"></span>
-      <span class="wert" title="Gäste am Berg / erwartet">👥 <span id="gaeste"></span></span>
-      <span class="wert" title="Ruf">⭐ <span id="ruf"></span></span>
+      <span class="wert" id="geld-box" data-tip="Kontostand. Einnahmen des Tages werden abends gebucht.">💶 <b id="geld"></b></span>
+      <span class="wert" data-tip="Datum">📅 <span id="datum"></span></span>
+      <span class="wert" data-tip="Uhrzeit">🕒 <span id="uhr"></span></span>
+      <span class="wert" id="wetter" data-tip="Wetter heute"></span>
+      <span class="wert" data-tip="Gäste am Berg / heute erwartet">👥 <span id="gaeste"></span></span>
+      <span class="wert" data-tip="Ruf: Er steigt mit zufriedenen Gästen und lockt mehr Besucher an.">⭐ <span id="ruf"></span></span>
+      <span class="wert stufe" id="stufe-box" data-tip="Stufe: Mehr Gäste insgesamt schalten neue Anlagen frei.">
+        <span id="stufe"></span><span class="stufe-balken"><span id="stufe-fortschritt"></span></span>
+      </span>
+      <span class="aktionen">
+        <button id="ziele-knopf" class="klein" data-tip="Ziele und Erfolge">🏆</button>
+        <button id="bank-knopf" class="klein" data-tip="Bank: Kredit aufnehmen oder tilgen">🏦</button>
+        <button id="einpassen" class="klein" data-tip="Ganzes Gebiet zeigen">🎯</button>
+      </span>
       <span class="tempo">
-        <button data-tempo="0" title="Pause">⏸</button>
-        <button data-tempo="1" title="Normal">▶</button>
-        <button data-tempo="4" title="Schnell">⏩</button>
-        <button data-tempo="16" title="Sehr schnell">⏭</button>
+        <button data-tempo="0" data-tip="Pause (Leertaste)">⏸</button>
+        <button data-tempo="1" data-tip="Normal">▶</button>
+        <button data-tempo="4" data-tip="Schnell">⏩</button>
+        <button data-tempo="16" data-tip="Sehr schnell">⏭</button>
       </span>
     </header>
     <nav class="werkzeuge" id="werkzeuge">
-      <button data-werkzeug="ansehen" title="Ansehen und auswählen">✋<span>Ansehen</span></button>
-      <button data-werkzeug="eingang" title="Eingang mit Parkplatz">🅿️<span>Eingang</span></button>
-      <button data-werkzeug="schlepplift" title="Schlepplift">🪝<span>Schlepplift</span></button>
-      <button data-werkzeug="sessellift" title="Sessellift">🪑<span>Sessellift</span></button>
-      <button data-werkzeug="gondel" title="Kabinenbahn">🚡<span>Gondel</span></button>
-      <button data-werkzeug="piste" title="Piste zeichnen">⛷️<span>Piste</span></button>
-      <button data-werkzeug="huette" title="Hütte">🏠<span>Hütte</span></button>
-      <button data-werkzeug="abriss" title="Abreißen">🗑️<span>Abreißen</span></button>
+      <button data-werkzeug="ansehen" data-tip="Ansehen: Anlagen antippen für Details">✋<span>Ansehen</span></button>
+      <button data-werkzeug="eingang" data-tip="Eingang mit Parkplatz ins Tal setzen">🅿️<span>Eingang</span></button>
+      <button data-werkzeug="schlepplift" data-tip="Schlepplift: günstig, kurz, 900 Personen/h">🪝<span>Schlepplift</span></button>
+      <button data-werkzeug="sessellift" data-tip="Sessellift: 2.000 Personen/h, Talfahrt möglich">🪑<span>Sessellift</span></button>
+      <button data-werkzeug="gondel" data-tip="Kabinenbahn: 2.600 Personen/h, sehr lang">🚡<span>Gondel</span></button>
+      <button data-werkzeug="piste" data-tip="Piste Punkt für Punkt zeichnen">⛷️<span>Piste</span></button>
+      <button data-werkzeug="huette" data-tip="Hütte an einer Station">🍲<span>Hütte</span></button>
+      <button data-werkzeug="verleih" data-tip="Skiverleih am Eingang">🎿<span>Verleih</span></button>
+      <button data-werkzeug="skischule" data-tip="Skischule für Anfänger">🧑‍🏫<span>Skischule</span></button>
+      <button data-werkzeug="parkhaus" data-tip="Parkhaus am Eingang: mehr Gäste">🏢<span>Parkhaus</span></button>
+      <button data-werkzeug="abriss" data-tip="Abreißen: 30 % der Kosten zurück">🗑️<span>Abreißen</span></button>
     </nav>
-    <canvas id="karte"></canvas>
+    <div class="karten-rahmen">
+      <canvas id="karte"></canvas>
+      <div id="tutorial" class="tutorial" hidden>
+        <p id="tutorial-text"></p>
+        <div class="zeile"><span id="tutorial-schritt" class="leise"></span>
+          <button id="tutorial-weg" class="klein">Überspringen</button></div>
+      </div>
+    </div>
     <aside class="seite" id="seite">
+      <button class="griff" id="griff" aria-label="Bereich auf- oder zuklappen"></button>
       <div id="info"></div>
       <div class="kasten">
         <label class="block">Tageskarte: <b id="preis-text"></b>
@@ -96,10 +138,21 @@
     <div id="meldung" class="meldung" role="status"></div>
   </section>
 
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+
   <!-- Dialoge -->
   <dialog id="bericht"></dialog>
+  <dialog id="ziele"></dialog>
+  <dialog id="bank"></dialog>
+  <dialog id="hinweis-dialog"></dialog>
   <dialog id="menue-dialog">
     <h2>Menü</h2>
+    <div class="schalter">
+      <label><input type="checkbox" id="opt-ton"> 🔊 Töne</label>
+      <label><input type="checkbox" id="opt-tilt"> 🔍 Tilt-Shift (Miniatur-Look)</label>
+      <label><input type="checkbox" id="opt-licht"> 🌅 Tag-Nacht-Licht</label>
+      <label><input type="checkbox" id="opt-wetter"> 🌨️ Wettereffekte</label>
+    </div>
     <button id="m-speichern" class="gross">Speichern</button>
     <button id="m-hilfe" class="gross">Spielanleitung</button>
     <button id="m-uebersicht" class="gross">Zur Übersicht</button>
@@ -111,11 +164,12 @@
       <li><b>Eingang setzen:</b> Wähle 🅿️ und tippe ins Tal. Hier kommen deine Gäste an.</li>
       <li><b>Lift bauen:</b> Wähle einen Lifttyp, tippe Tal- und Bergstation an und bestätige. Die Richtung ergibt sich aus dem Gelände.</li>
       <li><b>Piste zeichnen:</b> Wähle ⛷️ und setze Punkte von oben nach unten. Die Farbe folgt dem echten Gefälle: blau bis 25 %, rot bis 40 %, schwarz darüber.</li>
-      <li><b>Verbinden:</b> Endpunkte rasten an Stationen ein (gelber Kreis). Gäste brauchen einen Weg vom Eingang über Lifte und Pisten zurück.</li>
-      <li><b>Hütten</b> an Stationen bringen Einnahmen und gute Laune.</li>
-      <li>Starte den Tag mit ▶. Am Abend gibt es einen Bericht mit Tipps.</li>
+      <li><b>Verbinden:</b> Endpunkte rasten an Stationen ein (gelber Kreis). Abends fahren die Gäste über den kürzesten Weg zurück zum Parkplatz.</li>
+      <li><b>Gebäude</b> bringen Einnahmen: Hütte, Skiverleih, Skischule. Ein Parkhaus lässt mehr Gäste herein.</li>
+      <li><b>Aufrüsten:</b> Tippe einen Lift an und rüste ihn zum Sessellift oder zur Gondel auf.</li>
+      <li><b>Stufen:</b> Je mehr Gäste insgesamt, desto mehr Anlagen werden freigeschaltet.</li>
     </ol>
-    <p>Verschieben: ziehen. Zoomen: Mausrad oder zwei Finger.</p>
+    <p>Verschieben: ziehen. Zoomen: Mausrad oder zwei Finger. Pause: Leertaste.</p>
     <button class="gross primaer" data-schliessen>Los geht's</button>
   </dialog>
 

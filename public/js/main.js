@@ -1,19 +1,32 @@
-// Steuerung der Oberfläche: Startseite, Gebietsauswahl, Spiel mit Werkzeugen und Tagesablauf.
+// Steuerung der Oberfläche: Startseite, Modi, Gebietsauswahl, Spiel mit Werkzeugen, Tagesablauf, Dialoge.
 
 import {
-  neuesSpiel, setzeEingang, baueLift, bauePiste, baueHuette, reisseAb, liftVorschau, pistenVorschau,
-  einrasten, erwarteteGaeste, tagesKosten, pistenKm, datumText, euro, LIFT_TYPEN, HUETTE, WETTER,
-  ABRISS_ERSTATTUNG, SAISON_TAGE, knotenById,
+  neuesSpiel, setzeEingang, baueLift, bauePiste, baueGebaeude, reisseAb, liftVorschau, pistenVorschau,
+  einrasten, erwarteteGaeste, tagesKosten, pistenKm, datumText, euro, LIFT_TYPEN, GEBAEUDE, WETTER,
+  ABRISS_ERSTATTUNG, SAISON_TAGE, knotenById, stufe, stufenFortschritt, STUFEN, FREISCHALTUNG, freigeschaltet,
+  istSandbox, aufruestVorschau, ruesteAuf, nimmKredit, tilgeKredit, kreditRahmen, KREDIT_ZINS_TAG, offlineErtrag,
+  parkplaetze, PISTE_PFLEGE_PRO_METER,
 } from './game.js';
-import { starteTag, schritt, beendeTag, aktualisiereNetz, uhrzeit, anzahlAufDemBerg, TAG_DAUER } from './sim.js';
+import { starteTag, schritt, beendeTag, aktualisiereNetz, uhrzeit, anzahlAufDemBerg } from './sim.js';
 import { SCHWIERIGKEITEN } from './terrain.js';
 import { ladeGelaende, QUELLE } from './kacheln.js';
 import { Auswahl, VORSCHLAEGE } from './auswahl.js';
 import { Zeichner } from './render.js';
+import { SZENARIEN, szenarioById, szenarioStand, ERFOLGE, pruefeErfolge } from './ziele.js';
+import { Effekte } from './effekte.js';
+import { klang, tonAn, setzeTon } from './ton.js';
 import * as speicher from './speicher.js';
 
 const $ = (id) => document.getElementById(id);
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
+
+const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
+const meter = (m) => `${Math.round(m).toLocaleString('de-DE')} m`;
+const prozent = (x) => `${Math.round(x)} %`;
+
+function esc(t) {
+  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
 
 function zeige(id) {
   for (const s of document.querySelectorAll('.bildschirm')) s.classList.toggle('aktiv', s.id === id);
@@ -25,17 +38,92 @@ function meldung(text, art = 'info') {
   m.className = `meldung sichtbar ${art}`;
   clearTimeout(meldung.t);
   meldung.t = setTimeout(() => (m.className = 'meldung'), 3500);
+  if (art === 'fehler') klang.fehler();
 }
 
-function esc(t) {
-  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function zeigeDialog(id, html) {
+  const d = $(id);
+  if (html !== undefined) d.innerHTML = html;
+  if (!d.open) d.showModal();
+  return d;
 }
 
-const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
-const meter = (m) => `${Math.round(m).toLocaleString('de-DE')} m`;
-const prozent = (x) => `${Math.round(x)} %`;
+// ---------- Einstellungen ----------
 
-// ---------- Startseite ----------
+const OPTIONEN_KEY = 'skiresort:optionen';
+const optionen = { tiltShift: false, tageslicht: true, wetter: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
+
+function speichereOptionen() {
+  localStorage.setItem(OPTIONEN_KEY, JSON.stringify(optionen));
+}
+
+// ---------- Tooltips (Maus: Hover, Touch: langes Drücken) ----------
+
+const tooltip = $('tooltip');
+let tooltipTimer = null;
+
+function zeigeTooltip(el) {
+  const text = el.dataset.tip;
+  if (!text) return;
+  tooltip.textContent = text;
+  tooltip.classList.add('sichtbar');
+  const r = el.getBoundingClientRect();
+  const tr = tooltip.getBoundingClientRect();
+  let x = r.left + r.width / 2 - tr.width / 2;
+  let y = r.bottom + 8;
+  if (y + tr.height > window.innerHeight - 4) y = r.top - tr.height - 8;
+  if (r.left < 120 && r.height > 40 && window.innerWidth > 820) {
+    x = r.right + 8;
+    y = r.top + r.height / 2 - tr.height / 2;
+  }
+  tooltip.style.left = `${Math.max(4, Math.min(window.innerWidth - tr.width - 4, x))}px`;
+  tooltip.style.top = `${Math.max(4, y)}px`;
+}
+
+function versteckeTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltip.classList.remove('sichtbar');
+}
+
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest?.('[data-tip]');
+  if (el && e.pointerType === 'mouse') {
+    clearTimeout(tooltipTimer);
+    tooltipTimer = setTimeout(() => zeigeTooltip(el), 350);
+  }
+});
+document.addEventListener('pointerout', (e) => {
+  if (e.target.closest?.('[data-tip]')) versteckeTooltip();
+});
+document.addEventListener('pointerdown', (e) => {
+  versteckeTooltip();
+  const el = e.target.closest?.('[data-tip]');
+  if (el && e.pointerType !== 'mouse') tooltipTimer = setTimeout(() => zeigeTooltip(el), 450);
+});
+document.addEventListener('pointerup', () => {
+  clearTimeout(tooltipTimer);
+  setTimeout(() => tooltip.classList.remove('sichtbar'), 1400);
+});
+
+// ---------- Startseite mit Schneefall ----------
+
+const startSchnee = new Effekte();
+function startAnimation(dt) {
+  const c = $('start-schnee');
+  if (!$('start').classList.contains('aktiv')) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== c.clientWidth * dpr) {
+    c.width = c.clientWidth * dpr;
+    c.height = c.clientHeight * dpr;
+  }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, c.clientWidth, c.clientHeight);
+  startSchnee.zeit += dt;
+  startSchnee.zeichneSchnee(ctx, c.clientWidth, c.clientHeight, dt, 0.6, 15);
+}
+
+const MODUS_NAME = { karriere: 'Karriere', sandbox: 'Sandkasten', szenario: 'Szenario' };
 
 function zeigeStart() {
   const liste = speicher.liste();
@@ -43,10 +131,11 @@ function zeigeStart() {
   $('spielliste').innerHTML = liste
     .map(
       (e) => `<li>
-        <div><b>${esc(e.name)}</b><br><span class="leise">Saison ${e.saison}, Tag ${e.tag} · ${euro(e.geld)}</span></div>
+        <div><b>${esc(e.name)}</b> <span class="abzeichen">${MODUS_NAME[e.modus || 'karriere']}</span><br>
+        <span class="leise">Saison ${e.saison}, Tag ${e.tag}${e.modus === 'sandbox' ? '' : ` · ${euro(e.geld)}`}</span></div>
         <div class="zeile">
           <button data-laden="${esc(e.id)}" class="primaer">Weiterspielen</button>
-          <button data-loeschen="${esc(e.id)}" class="klein gefahr" title="Löschen">🗑️</button>
+          <button data-loeschen="${esc(e.id)}" class="klein gefahr" data-tip="Löschen">🗑️</button>
         </div>
       </li>`,
     )
@@ -69,7 +158,55 @@ $('spielliste').addEventListener('click', (e) => {
   }
 });
 
-$('neu').addEventListener('click', zeigeAuswahl);
+let gewaehlterModus = 'karriere';
+document.querySelector('.modi').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-modus]');
+  if (!b) return;
+  klang.klick();
+  if (b.dataset.modus === 'szenarien') return zeigeSzenarien();
+  gewaehlterModus = b.dataset.modus;
+  zeigeAuswahl();
+});
+
+// ---------- Szenarien ----------
+
+function besteSterne() {
+  return JSON.parse(localStorage.getItem('skiresort:sterne') || '{}');
+}
+
+function merkeSterne(id, sterne) {
+  const alle = besteSterne();
+  if ((alle[id] || 0) < sterne) {
+    alle[id] = sterne;
+    localStorage.setItem('skiresort:sterne', JSON.stringify(alle));
+  }
+}
+
+function sterneText(n, von = 3) {
+  return '★'.repeat(n) + '☆'.repeat(von - n);
+}
+
+function zeigeSzenarien() {
+  const sterne = besteSterne();
+  $('szenario-liste').innerHTML = SZENARIEN.map(
+    (sz) => `<button class="szenario" data-szenario="${sz.id}">
+      <span class="sterne">${sterneText(sterne[sz.id] || 0)}</span>
+      <b>${esc(sz.name)}</b>
+      <span>${esc(sz.text)}</span>
+      <span class="leise">${sz.tage} Tage · Startgeld ${euro(sz.startgeld)} · ${(sz.groesse / 1000).toLocaleString('de-DE')} km Gebiet</span>
+      <ul>${sz.ziele.map((z) => `<li>${esc(z.text)}</li>`).join('')}</ul>
+    </button>`,
+  ).join('');
+  zeige('szenarien');
+}
+
+$('szenarien-zurueck').addEventListener('click', zeigeStart);
+$('szenario-liste').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-szenario]');
+  if (!b) return;
+  const sz = szenarioById(b.dataset.szenario);
+  starteSpiel(neuesSpiel({ name: sz.name, mitte: sz.mitte, groesse: sz.groesse, modus: 'szenario', szenario: sz.id, geld: sz.startgeld }), true);
+});
 
 // ---------- Gebietsauswahl ----------
 
@@ -138,6 +275,7 @@ $('hier-bauen').addEventListener('click', () => {
     name: $('name').value.trim() || 'Mein Skigebiet',
     mitte: { lon: auswahl.lon, lat: auswahl.lat },
     groesse: auswahl.groesse,
+    modus: gewaehlterModus,
   });
   starteSpiel(state, true);
 });
@@ -145,12 +283,13 @@ $('hier-bauen').addEventListener('click', () => {
 // ---------- Spiel ----------
 
 const zeichner = new Zeichner($('karte'));
+Object.assign(zeichner.optionen, optionen);
 let spiel = null; // { state, gel, tag, tempo, letztesTempo, werkzeug, punkte, zeiger, auswahl, vorschau }
 
 async function starteSpiel(state, neu) {
   zeige('laden');
   $('laden-balken').style.width = '0%';
-  $('laden-text').textContent = `${esc(state.name)}: ${(state.groesse / 1000).toLocaleString('de-DE')} km × ${(state.groesse / 1000).toLocaleString('de-DE')} km`;
+  $('laden-text').textContent = `${state.name}: ${(state.groesse / 1000).toLocaleString('de-DE')} km × ${(state.groesse / 1000).toLocaleString('de-DE')} km`;
   let gel;
   try {
     gel = await ladeGelaende(state, (anteil) => ($('laden-balken').style.width = `${Math.round(anteil * 100)}%`));
@@ -159,20 +298,49 @@ async function starteSpiel(state, neu) {
     zeigeStart();
     return;
   }
-  if (gel.max - gel.min < 150) meldung('Hier ist es ziemlich flach. Pisten werden kurz und leicht.', 'info');
+  const offline = neu ? { betrag: 0 } : offlineErtrag(state);
   spiel = {
     state, gel, tag: starteTag(state), tempo: 0, letztesTempo: 1, werkzeug: 'ansehen',
-    punkte: [], zeiger: null, auswahl: null, vorschau: null,
+    punkte: [], zeiger: null, auswahl: null, vorschau: null, stufe: stufe(state),
+    beiGeld: () => {
+      if (spiel.tempo <= 4 && performance.now() - (spiel.letzteKasse || 0) > 900) {
+        spiel.letzteKasse = performance.now();
+        klang.kasse();
+      }
+    },
   };
   zeige('spiel');
   zeichner.setzeGelaende(gel);
   $('spiel-name').textContent = state.name;
   $('preis').value = state.preis;
+  document.body.classList.toggle('sandkasten', istSandbox(state));
   waehleWerkzeug(state.eingang === null ? 'eingang' : 'ansehen');
   setzeTempo(0);
+  if (gel.max - gel.min < 150) meldung('Hier ist es ziemlich flach. Pisten werden kurz und leicht.', 'info');
+  if (offline.betrag > 0) {
+    state.geld += offline.betrag;
+    zeigeDialog('hinweis-dialog', `<h2>Willkommen zurück!</h2>
+      <p>Während du ${offline.stunden.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Stunden weg warst, hat dein Skigebiet weiterverdient:</p>
+      <p class="riesig plus">+${euro(offline.betrag)}</p>
+      <button class="gross primaer" data-schliessen>Weiter</button>`);
+    klang.erfolg();
+  }
+  state.zuletzt = Date.now();
   speicher.speichere(state);
-  if (neu) $('hilfe').showModal();
+  if (neu && state.modus === 'szenario') zeigeSzenarioStart();
+  else if (neu && localStorage.getItem('skiresort:tutorial-fertig') !== 'ja') starteTutorial();
+  else if (neu) zeigeDialog('hilfe');
+  aktualisiereWerkzeuge();
   letzteZeit = performance.now();
+}
+
+function zeigeSzenarioStart() {
+  const stand = szenarioStand(spiel.state);
+  zeigeDialog('hinweis-dialog', `<h2>⭐ ${esc(stand.szenario.name)}</h2>
+    <p>${esc(stand.szenario.text)}</p>
+    <p>Du hast <b>${stand.szenario.tage} Tage</b> und <b>${euro(spiel.state.geld)}</b>. Jedes erreichte Ziel ist ein Stern:</p>
+    <ul>${stand.ziele.map((z) => `<li>${esc(z.text)}</li>`).join('')}</ul>
+    <button class="gross primaer" data-schliessen>Los geht's</button>`);
 }
 
 function setzeTempo(t) {
@@ -180,31 +348,78 @@ function setzeTempo(t) {
   if (t > 0) spiel.letztesTempo = t;
   spiel.tempo = t;
   for (const b of document.querySelectorAll('[data-tempo]')) b.classList.toggle('an', Number(b.dataset.tempo) === t);
+  if (t > 0) tutorialEreignis('tempo');
 }
 
 document.querySelector('.tempo').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tempo]');
-  if (b) setzeTempo(Number(b.dataset.tempo));
+  if (b) {
+    klang.klick();
+    setzeTempo(Number(b.dataset.tempo));
+  }
 });
 
+const LIFTE = Object.keys(LIFT_TYPEN);
+const GEBAEUDE_WERKZEUGE = Object.keys(GEBAEUDE);
+
+function aktualisiereWerkzeuge() {
+  for (const b of document.querySelectorAll('[data-werkzeug]')) {
+    const w = b.dataset.werkzeug;
+    const frei = freigeschaltet(spiel.state, w);
+    b.classList.toggle('gesperrt', !frei);
+    if (!frei) b.dataset.tipGesperrt = `🔒 Ab Stufe ${FREISCHALTUNG[w]}`;
+    const basis = b.dataset.tipBasis || b.dataset.tip;
+    b.dataset.tipBasis = basis;
+    b.dataset.tip = frei ? basis : `${basis} (🔒 ab Stufe ${FREISCHALTUNG[w]})`;
+  }
+}
+
 function waehleWerkzeug(w) {
+  if (!freigeschaltet(spiel.state, w)) {
+    meldung(`Wird ab Stufe ${FREISCHALTUNG[w]} freigeschaltet. Mehr Gäste bringen dich weiter.`, 'fehler');
+    return;
+  }
   spiel.werkzeug = w;
   spiel.punkte = [];
   spiel.vorschau = null;
   if (w !== 'ansehen' && w !== 'abriss') spiel.auswahl = null;
-  for (const b of document.querySelectorAll('[data-werkzeug]')) b.classList.toggle('an', b.dataset.werkzeug === w);
+  for (const b of document.querySelectorAll('[data-werkzeug]')) {
+    const an = b.dataset.werkzeug === w;
+    b.classList.toggle('an', an);
+    if (an) {
+      b.classList.remove('hupf');
+      void b.offsetWidth; // Animation neu starten
+      b.classList.add('hupf');
+    }
+  }
+  oeffneBlatt(w !== 'ansehen');
   zeigeInfo();
 }
 
 $('werkzeuge').addEventListener('click', (e) => {
   const b = e.target.closest('[data-werkzeug]');
-  if (b) waehleWerkzeug(b.dataset.werkzeug);
+  if (b) {
+    klang.klick();
+    waehleWerkzeug(b.dataset.werkzeug);
+  }
 });
 
 $('preis').addEventListener('input', () => {
   spiel.state.preis = Number($('preis').value);
   zeigeStatistik();
 });
+
+$('einpassen').addEventListener('click', () => {
+  const g = spiel.gel.groesse;
+  const c = $('karte');
+  zeichner.fliegeZu({ x: g / 2, y: g / 2 }, (Math.min(c.clientWidth, c.clientHeight) / g) * 0.95);
+});
+
+// Bottom Sheet auf schmalen Bildschirmen
+function oeffneBlatt(offen) {
+  $('seite').classList.toggle('offen', offen);
+}
+$('griff').addEventListener('click', () => $('seite').classList.toggle('offen'));
 
 // ----- Eingaben auf der Karte -----
 
@@ -269,13 +484,13 @@ karte.addEventListener(
   (e) => {
     e.preventDefault();
     const p = lokal(e);
-    zeichner.zoome(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y);
+    zeichner.zoomeWeich(e.deltaY < 0 ? 1.25 : 1 / 1.25, p.x, p.y);
   },
   { passive: false },
 );
 
 window.addEventListener('keydown', (e) => {
-  if (!spiel || !$('spiel').classList.contains('aktiv') || e.target.matches('input')) return;
+  if (!spiel || !$('spiel').classList.contains('aktiv') || e.target.matches('input') || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') waehleWerkzeug('ansehen');
   else if (e.key === 'Enter') aktion('bauen');
   else if (e.key === 'Backspace') aktion('punkt-zurueck');
@@ -289,27 +504,48 @@ function istLiftWerkzeug(w) {
   return w in LIFT_TYPEN;
 }
 
+function effektBeiWelt(p, art = 'bauen') {
+  const q = zeichner.zuBild(p);
+  if (art === 'abriss') {
+    zeichner.effekte.abriss(q.x, q.y);
+    klang.abriss();
+  } else {
+    zeichner.effekte.bauen(q.x, q.y);
+    klang.bauen();
+  }
+}
+
 function klick(p, bild) {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
   if (w === 'ansehen' || w === 'abriss') {
     spiel.auswahl = zeichner.treffer(state, bild.x, bild.y);
+    if (spiel.auswahl) {
+      klang.klick();
+      oeffneBlatt(true);
+      if (spiel.auswahl.art === 'lift') tutorialEreignis('auswahl');
+    }
     zeigeInfo();
     return;
   }
   if (w === 'eingang') {
     const r = setzeEingang(state, gel, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
+    effektBeiWelt(p);
     nachBau('Eingang gesetzt. Baue jetzt einen Lift von hier aus bergauf.');
-    waehleWerkzeug('sessellift');
+    tutorialEreignis('eingang');
+    waehleWerkzeug(freigeschaltet(state, 'sessellift') ? 'sessellift' : 'schlepplift');
     return;
   }
-  if (w === 'huette') {
-    const r = baueHuette(state, p);
+  if (GEBAEUDE_WERKZEUGE.includes(w)) {
+    const r = baueGebaeude(state, w, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
-    nachBau(`${r.huette.name} eröffnet.`);
+    zeichner.ploppe(`g${r.gebaeude.id}`);
+    effektBeiWelt(knotenById(state, r.gebaeude.knoten));
+    nachBau(`${r.gebaeude.name} eröffnet.`);
     return;
   }
+  klang.punkt();
   if (istLiftWerkzeug(w)) {
     if (spiel.punkte.length < 2) spiel.punkte.push(p);
     else spiel.punkte[1] = p;
@@ -338,27 +574,43 @@ function berechneVorschau() {
 }
 
 function nachBau(text) {
-  if (spiel.tag) aktualisiereNetz(spiel.state, spiel.tag);
+  const { state } = spiel;
+  if (spiel.tag) aktualisiereNetz(state, spiel.tag);
   spiel.punkte = [];
   berechneVorschau();
-  speicher.speichere(spiel.state);
+  speicher.speichere(state);
   meldung(text, 'ok');
+  pruefeFortschritt();
   zeigeInfo();
+  pulsiere('geld-box');
 }
 
-function aktion(name, daten) {
+function pulsiere(id) {
+  const el = $(id);
+  el.classList.remove('puls');
+  void el.offsetWidth;
+  el.classList.add('puls');
+}
+
+function aktion(name) {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
   if (name === 'bauen') {
     if (istLiftWerkzeug(w) && spiel.punkte.length === 2) {
       const r = baueLift(state, gel, w, spiel.punkte[0], spiel.punkte[1]);
       if (!r.ok) return meldung(r.fehler, 'fehler');
+      zeichner.ploppe(`l${r.lift.id}`);
+      effektBeiWelt(knotenById(state, r.lift.nach));
       nachBau(`${r.lift.name} gebaut. Zeichne jetzt eine Piste von der Bergstation hinunter.`);
+      tutorialEreignis('lift');
       if (!state.pisten.length) waehleWerkzeug('piste');
     } else if (w === 'piste' && spiel.punkte.length >= 2) {
       const r = bauePiste(state, gel, spiel.punkte);
       if (!r.ok) return meldung(r.fehler, 'fehler');
+      zeichner.ploppe(`p${r.piste.id}`);
+      effektBeiWelt(r.piste.punkte[Math.floor(r.piste.punkte.length / 2)]);
       nachBau(`${r.piste.name} (${SCHWIERIGKEITEN[r.piste.schwierigkeit].name}) eröffnet.`);
+      tutorialEreignis('piste');
     }
   } else if (name === 'punkt-zurueck') {
     spiel.punkte.pop();
@@ -369,10 +621,19 @@ function aktion(name, daten) {
     berechneVorschau();
     zeigeInfo();
   } else if (name === 'abreissen' && spiel.auswahl) {
+    const ding = finde(spiel.auswahl);
+    const ort = ortVon(spiel.auswahl, ding);
     const r = reisseAb(state, spiel.auswahl.art, spiel.auswahl.id);
     if (!r.ok) return meldung(r.fehler, 'fehler');
+    if (ort) effektBeiWelt(ort, 'abriss');
     spiel.auswahl = null;
     nachBau(`Abgerissen. ${euro(r.erstattung)} zurück.`);
+  } else if (name === 'aufruesten' && spiel.auswahl?.art === 'lift') {
+    const r = ruesteAuf(state, spiel.auswahl.id);
+    if (!r.ok) return meldung(r.fehler, 'fehler');
+    zeichner.ploppe(`l${r.lift.id}`);
+    effektBeiWelt(knotenById(state, r.lift.nach));
+    nachBau(`${r.lift.name} ist jetzt ein ${LIFT_TYPEN[r.lift.typ].name}.`);
   } else if (name === 'umbenennen' && spiel.auswahl) {
     const ding = finde(spiel.auswahl);
     const neu = prompt('Neuer Name:', ding?.name);
@@ -381,7 +642,22 @@ function aktion(name, daten) {
       speicher.speichere(state);
       zeigeInfo();
     }
+  } else if (name === 'hinfliegen' && spiel.auswahl) {
+    const ort = ortVon(spiel.auswahl, finde(spiel.auswahl));
+    if (ort) zeichner.fliegeZu(ort, Math.max(zeichner.skala, 0.6));
   }
+}
+
+function ortVon(a, ding) {
+  if (!ding) return null;
+  const s = spiel.state;
+  if (a.art === 'lift') {
+    const v = knotenById(s, ding.von);
+    const n = knotenById(s, ding.nach);
+    return { x: (v.x + n.x) / 2, y: (v.y + n.y) / 2 };
+  }
+  if (a.art === 'piste') return ding.punkte[Math.floor(ding.punkte.length / 2)];
+  return knotenById(s, ding.knoten);
 }
 
 $('info').addEventListener('click', (e) => {
@@ -392,18 +668,118 @@ $('info').addEventListener('click', (e) => {
 function finde(a) {
   const s = spiel.state;
   if (!a) return null;
-  return { lift: s.lifte, piste: s.pisten, huette: s.huetten }[a.art]?.find((x) => x.id === a.id) ?? null;
+  return { lift: s.lifte, piste: s.pisten, gebaeude: s.gebaeude }[a.art]?.find((x) => x.id === a.id) ?? null;
 }
+
+// ----- Fortschritt: Stufen, Erfolge, Szenario -----
+
+function pruefeFortschritt() {
+  const { state } = spiel;
+  const neueStufe = stufe(state);
+  if (state.modus === 'karriere' && neueStufe > spiel.stufe) {
+    const frei = Object.entries(FREISCHALTUNG).filter(([, s]) => s === neueStufe).map(([k]) => LIFT_TYPEN[k]?.name || GEBAEUDE[k]?.name);
+    feiere(`Stufe ${neueStufe} erreicht!`, frei.length ? `Neu freigeschaltet: ${frei.join(', ')}` : 'Dein Ruf eilt dir voraus.');
+    aktualisiereWerkzeuge();
+  }
+  spiel.stufe = neueStufe;
+  for (const e of pruefeErfolge(state)) feiere(`🏆 ${e.name}`, e.text);
+  if (state.modus === 'szenario') {
+    const stand = szenarioStand(state);
+    merkeSterne(state.szenario, stand.sterne);
+    if (stand.sterne > (spiel.sterne ?? stand.sterne)) feiere(`⭐ Ziel erreicht!`, `${stand.sterne} von ${stand.ziele.length} Sternen`);
+    spiel.sterne = stand.sterne;
+    if (stand.vorbei && !state.szenarioAbgeschlossen) {
+      state.szenarioAbgeschlossen = true;
+      setzeTempo(0);
+      zeigeDialog('hinweis-dialog', `<h2>${stand.sterne === stand.ziele.length ? '🎉 Geschafft!' : 'Szenario beendet'}</h2>
+        <p class="riesig sterne">${sterneText(stand.sterne)}</p>
+        <ul>${stand.ziele.map((z) => `<li>${z.erreicht ? '✅' : '❌'} ${esc(z.text)}</li>`).join('')}</ul>
+        <p>Du kannst hier frei weiterbauen oder ein anderes Szenario spielen.</p>
+        <button class="gross primaer" data-schliessen>Weiterbauen</button>`);
+      if (stand.sterne) zeichner.effekte.konfetti(window.innerWidth);
+    }
+  }
+}
+
+const feierSchlange = [];
+function feiere(titel, text) {
+  feierSchlange.push({ titel, text });
+  if (feierSchlange.length === 1) naechsteFeier();
+}
+function naechsteFeier() {
+  const f = feierSchlange[0];
+  if (!f) return;
+  zeichner.effekte.konfetti($('karte').clientWidth);
+  klang.erfolg();
+  const el = document.createElement('div');
+  el.className = 'feier';
+  el.innerHTML = `<b>${esc(f.titel)}</b><span>${esc(f.text)}</span>`;
+  document.body.append(el);
+  setTimeout(() => el.classList.add('weg'), 2600);
+  setTimeout(() => {
+    el.remove();
+    feierSchlange.shift();
+    naechsteFeier();
+  }, 3000);
+}
+
+// ----- Tutorial -----
+
+const TUTORIAL = [
+  { ereignis: 'eingang', text: 'Willkommen! Tippe auf 🅿️ Eingang und dann ins Tal. Dort kommen deine Gäste an.', ziel: '[data-werkzeug="eingang"]' },
+  { ereignis: 'lift', text: 'Baue einen Lift: Tippe auf den Eingang (Talstation) und dann weiter oben auf die Bergstation. Dann „Bauen“.', ziel: '[data-werkzeug="schlepplift"]' },
+  { ereignis: 'piste', text: 'Zeichne eine Piste: Tippe auf die Bergstation, setze Punkte den Hang hinunter und ende am Eingang. Dann „Bauen“.', ziel: '[data-werkzeug="piste"]' },
+  { ereignis: 'tempo', text: 'Öffne die Lifte: Starte den Tag mit ▶. Deine ersten Gäste kommen!', ziel: '[data-tempo="1"]' },
+  { ereignis: 'auswahl', text: 'Tippe mit ✋ auf deinen Lift. Dort siehst du die Schlange und kannst ihn später aufrüsten.', ziel: '[data-werkzeug="ansehen"]' },
+];
+
+function starteTutorial() {
+  spiel.state.tutorial = 0;
+  zeigeTutorial();
+}
+
+function zeigeTutorial() {
+  const i = spiel.state.tutorial;
+  document.querySelectorAll('.tutorial-ziel').forEach((el) => el.classList.remove('tutorial-ziel'));
+  const schritt = TUTORIAL[i];
+  $('tutorial').hidden = !schritt;
+  if (!schritt) return;
+  $('tutorial-text').textContent = schritt.text;
+  $('tutorial-schritt').textContent = `Schritt ${i + 1} von ${TUTORIAL.length}`;
+  document.querySelector(schritt.ziel)?.classList.add('tutorial-ziel');
+}
+
+function tutorialEreignis(name) {
+  if (!spiel) return;
+  const i = spiel.state.tutorial;
+  if (TUTORIAL[i]?.ereignis !== name) return;
+  spiel.state.tutorial = i + 1;
+  if (spiel.state.tutorial >= TUTORIAL.length) {
+    localStorage.setItem('skiresort:tutorial-fertig', 'ja');
+    feiere('Tutorial geschafft!', 'Jetzt gehört der Berg dir.');
+  }
+  zeigeTutorial();
+}
+
+$('tutorial-weg').addEventListener('click', () => {
+  spiel.state.tutorial = 99;
+  localStorage.setItem('skiresort:tutorial-fertig', 'ja');
+  zeigeTutorial();
+});
 
 // ----- Seitenleiste -----
 
-const HILFE = {
-  ansehen: 'Tippe auf einen Lift, eine Piste oder eine Hütte, um Details zu sehen.',
-  eingang: 'Tippe ins Tal, um den Eingang mit Parkplatz zu setzen. Hier kommen deine Gäste an.',
-  piste: 'Setze Punkte von oben nach unten. Start und Ziel rasten an Stationen ein. Die Farbe ergibt sich aus dem Gefälle.',
-  huette: `Tippe auf eine Station oder ein Pistenende. Eine Hütte kostet ${euro(HUETTE.kosten)}, ${euro(HUETTE.betrieb)} pro Tag, Gäste geben ${euro(HUETTE.ausgabe)} aus.`,
-  abriss: `Tippe auf eine Anlage. Du bekommst ${Math.round(ABRISS_ERSTATTUNG * 100)} % der Baukosten zurück.`,
-};
+function hilfeText(w) {
+  if (GEBAEUDE[w]) {
+    const g = GEBAEUDE[w];
+    return `${g.text} Kosten ${euro(g.kosten)}, Betrieb ${euro(g.betrieb)} pro Tag.`;
+  }
+  return {
+    ansehen: 'Tippe auf einen Lift, eine Piste oder ein Gebäude, um Details zu sehen.',
+    eingang: 'Tippe ins Tal, um den Eingang mit Parkplatz zu setzen. Hier kommen deine Gäste an.',
+    abriss: `Tippe auf eine Anlage. Du bekommst ${Math.round(ABRISS_ERSTATTUNG * 100)} % der Baukosten zurück.`,
+  }[w];
+}
 
 function zeigeInfo() {
   if (!spiel) return;
@@ -428,7 +804,7 @@ function zeigeInfo() {
         <button data-aktion="abbrechen">Abbrechen</button></div>`;
     }
   } else if (w === 'piste') {
-    html += `<h3>Piste</h3><p>${HILFE.piste}</p>
+    html += `<h3>Piste</h3><p>Setze Punkte von oben nach unten. Start und Ziel rasten an Stationen ein. Die Farbe ergibt sich aus dem Gefälle.</p>
       <p class="leise">Blau bis ${SCHWIERIGKEITEN.blau.maxGefaelle} %, Rot bis ${SCHWIERIGKEITEN.rot.maxGefaelle} %, Schwarz darüber.</p>`;
     if (spiel.punkte.length >= 2) {
       const v = pistenVorschau(state, spiel.gel, spiel.punkte);
@@ -449,8 +825,8 @@ function zeigeInfo() {
   } else if (spiel.auswahl) {
     html += auswahlInfo();
   } else {
-    const titel = { ansehen: 'Ansehen', eingang: 'Eingang', huette: 'Hütte', abriss: 'Abreißen' }[w];
-    html += `<h3>${titel}</h3><p>${HILFE[w]}</p>`;
+    const titel = { ansehen: 'Ansehen', eingang: 'Eingang', abriss: 'Abreißen' }[w] || GEBAEUDE[w]?.name;
+    html += `<h3>${titel}</h3><p>${hilfeText(w)}</p>`;
     if (state.eingang === null) html += '<p class="hinweis">Tipp: Setze zuerst den Eingang 🅿️ ins Tal.</p>';
   }
   $('info').innerHTML = html;
@@ -462,39 +838,40 @@ function auswahlInfo() {
   const a = spiel.auswahl;
   const ding = finde(a);
   if (!ding) return '';
-  let html = `<h3>${esc(ding.name)} <button data-aktion="umbenennen" class="klein" title="Umbenennen">✏️</button></h3>`;
+  let html = `<h3>${esc(ding.name)} <button data-aktion="umbenennen" class="klein" data-tip="Umbenennen">✏️</button>
+    <button data-aktion="hinfliegen" class="klein" data-tip="Hinfliegen">🔎</button></h3>`;
   if (a.art === 'lift') {
     const t = LIFT_TYPEN[ding.typ];
     const schlange = spiel.tag?.schlangen.get(`${ding.id}:1`)?.length ?? 0;
+    const minuten = Math.round((schlange * 60) / t.kapazitaet);
     html += `<dl class="werte">
       <dt>Typ</dt><dd>${t.name}</dd>
       <dt>Länge</dt><dd>${meter(ding.laenge)}</dd>
       <dt>Höhenmeter</dt><dd>${meter(ding.hoehenmeter)}</dd>
       <dt>Kapazität</dt><dd>${t.kapazitaet.toLocaleString('de-DE')} Pers./h</dd>
       <dt>Fahrzeit</dt><dd>${Math.round(ding.laenge / t.tempo / 60)} min</dd>
-      <dt>In der Schlange</dt><dd>${schlange} (≈ ${Math.round((schlange * 60) / t.kapazitaet)} min)</dd>
-      <dt>Betrieb</dt><dd>${euro(t.betrieb)} pro Tag</dd></dl>`;
+      <dt>Betrieb</dt><dd>${euro(t.betrieb)} pro Tag</dd></dl>
+      <div class="schlange"><span>Schlange: ${schlange} Gäste (≈ ${minuten} min)</span>
+        <span class="schlange-balken"><span style="width:${Math.min(100, minuten * 5)}%;background:${minuten > 15 ? 'var(--gefahr)' : minuten > 6 ? '#f59f00' : 'var(--ok)'}"></span></span></div>`;
+    const v = aufruestVorschau(state, ding.id);
+    if (v.neu) {
+      html += `<div class="kasten"><b>Aufrüsten zum ${LIFT_TYPEN[v.neu].name}</b>
+        <p class="leise">${LIFT_TYPEN[v.neu].kapazitaet.toLocaleString('de-DE')} Pers./h statt ${t.kapazitaet.toLocaleString('de-DE')}. Die Hälfte des alten Werts wird angerechnet.</p>
+        ${v.fehler ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}
+        <button data-aktion="aufruesten" class="primaer" ${v.fehler ? 'disabled' : ''}>Aufrüsten für ${euro(v.kosten)}</button></div>`;
+    }
   } else if (a.art === 'piste') {
     html += `<dl class="werte">
       <dt>Schwierigkeit</dt><dd><span class="punkt" style="background:${SCHWIERIGKEITEN[ding.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[ding.schwierigkeit].name}</dd>
       <dt>Länge</dt><dd>${meter(ding.laenge)}</dd>
       <dt>Höhenmeter</dt><dd>${meter(ding.hoehenmeter)}</dd>
-      <dt>Pflege</dt><dd>${euro(ding.laenge * 0.25)} pro Tag</dd></dl>`;
-  } else if (a.art === 'huette') {
-    const k = knotenById(state, ding.knoten);
-    html += `<p>Gäste kehren hier ab Mittag ein und geben ${euro(HUETTE.ausgabe)} aus.</p>
-      <dl class="werte"><dt>Betrieb</dt><dd>${euro(HUETTE.betrieb)} pro Tag</dd>
-      <dt>Lage</dt><dd>${k ? meter(spiel.gel ? hoeheAnKnoten(k) : 0) : '?'} ü. NN</dd></dl>`;
+      <dt>Pflege</dt><dd>${euro(ding.laenge * PISTE_PFLEGE_PRO_METER)} pro Tag</dd></dl>`;
+  } else if (a.art === 'gebaeude') {
+    const g = GEBAEUDE[ding.typ];
+    html += `<p>${esc(g.text)}</p><dl class="werte"><dt>Betrieb</dt><dd>${euro(g.betrieb)} pro Tag</dd></dl>`;
   }
   html += `<button data-aktion="abreissen" class="gefahr">Abreißen (+${euro((ding.wert || 0) * ABRISS_ERSTATTUNG)})</button>`;
   return html;
-}
-
-function hoeheAnKnoten(k) {
-  const { gel } = spiel;
-  const i = Math.round(k.x / gel.zelle);
-  const j = Math.round(k.y / gel.zelle);
-  return gel.hoehen[Math.min(gel.n - 1, j) * gel.n + Math.min(gel.n - 1, i)];
 }
 
 function zeigeStatistik() {
@@ -510,10 +887,78 @@ function zeigeStatistik() {
       <span class="punkt" style="background:${SCHWIERIGKEITEN.schwarz.farbe}"></span>${km(proFarbe('schwarz'))}</dd>
     <dt>Lifte</dt><dd>${state.lifte.length} · ${kapazitaet.toLocaleString('de-DE')} Pers./h</dd>
     <dt>Kosten pro Tag</dt><dd>${euro(kosten.summe)}</dd>
-    <dt>Erwartete Gäste</dt><dd>${erwarteteGaeste(state)}</dd>
+    <dt>Erwartete Gäste</dt><dd>${erwarteteGaeste(state)} (max. ${parkplaetze(state)} Parkplätze)</dd>
+    ${state.kredit ? `<dt>Kredit</dt><dd class="minus">${euro(state.kredit)}</dd>` : ''}
     <dt>Höhe</dt><dd>${meter(spiel.gel.min)} bis ${meter(spiel.gel.max)}</dd>
     <dt>Saison ${state.saison}</dt><dd>Tag ${state.tag} von ${SAISON_TAGE}</dd></dl>`;
 }
+
+// ----- Ziele, Bank -----
+
+$('ziele-knopf').addEventListener('click', () => {
+  const { state } = spiel;
+  let html = '<h2>🏆 Ziele</h2>';
+  if (state.modus === 'szenario') {
+    const st = szenarioStand(state);
+    html += `<h3>${esc(st.szenario.name)} <span class="sterne">${sterneText(st.sterne)}</span></h3>
+      <p class="leise">Noch ${st.tageUebrig} Tage</p>
+      ${st.ziele.map((z) => `<div class="ziel ${z.erreicht ? 'erreicht' : ''}">
+        <span>${z.erreicht ? '✅' : '⬜'} ${esc(z.text)}</span>
+        <span class="leise">${z.aktuell.toLocaleString('de-DE')} / ${z.ziel.toLocaleString('de-DE')} ${z.einheit || ''}</span>
+        <span class="schlange-balken"><span style="width:${Math.min(100, (z.aktuell / z.ziel) * 100)}%"></span></span>
+      </div>`).join('')}`;
+  }
+  if (state.modus === 'karriere') {
+    const s = stufe(state);
+    const naechste = STUFEN[s];
+    const frei = Object.entries(FREISCHALTUNG).filter(([, st]) => st === s + 1).map(([k]) => LIFT_TYPEN[k]?.name || GEBAEUDE[k]?.name);
+    html += `<h3>Stufe ${s}</h3>
+      ${naechste ? `<p>Noch ${(naechste - state.gesamt.gaeste).toLocaleString('de-DE')} Gäste bis Stufe ${s + 1}${frei.length ? `: ${frei.join(', ')}` : ''}.</p>` : '<p>Höchste Stufe erreicht.</p>'}
+      <span class="schlange-balken"><span style="width:${stufenFortschritt(state) * 100}%"></span></span>`;
+  }
+  html += `<h3>Erfolge (${(state.erfolge || []).length} von ${ERFOLGE.length})</h3><div class="erfolge">
+    ${ERFOLGE.map((e) => {
+      const da = (state.erfolge || []).includes(e.id);
+      return `<div class="erfolg ${da ? 'da' : ''}"><b>${da ? '🏆' : '🔒'} ${esc(e.name)}</b><span>${esc(e.text)}</span></div>`;
+    }).join('')}</div>
+    <button class="gross primaer" data-schliessen>Schließen</button>`;
+  zeigeDialog('ziele', html);
+});
+
+function zeigeBank() {
+  const { state } = spiel;
+  if (istSandbox(state)) return meldung('Im Sandkasten ist Geld unbegrenzt.', 'info');
+  zeigeDialog('bank', `<h2>🏦 Bank</h2>
+    <dl class="werte">
+      <dt>Kontostand</dt><dd>${euro(state.geld)}</dd>
+      <dt>Kredit</dt><dd>${euro(state.kredit)}</dd>
+      <dt>Kreditrahmen</dt><dd>${euro(kreditRahmen(state))}</dd>
+      <dt>Zinsen</dt><dd>${(KREDIT_ZINS_TAG * 100).toLocaleString('de-DE')} % pro Tag (${euro(state.kredit * KREDIT_ZINS_TAG)})</dd>
+    </dl>
+    <div class="zeile">
+      <button data-bank="nehmen" data-betrag="500000">+500.000 €</button>
+      <button data-bank="nehmen" data-betrag="1000000">+1 Mio. €</button>
+    </div>
+    <div class="zeile">
+      <button data-bank="tilgen" data-betrag="500000" ${state.kredit ? '' : 'disabled'}>500.000 € tilgen</button>
+      <button data-bank="tilgen" data-betrag="${state.kredit}" ${state.kredit ? '' : 'disabled'}>Alles tilgen</button>
+    </div>
+    <button class="gross primaer" data-schliessen>Schließen</button>`);
+}
+$('bank-knopf').addEventListener('click', zeigeBank);
+$('bank').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-bank]');
+  if (!b) return;
+  const betrag = Number(b.dataset.betrag);
+  const r = b.dataset.bank === 'nehmen' ? nimmKredit(spiel.state, betrag) : tilgeKredit(spiel.state, betrag);
+  if (!r.ok) return meldung(r.fehler, 'fehler');
+  klang.kasse();
+  pulsiere('geld-box');
+  speicher.speichere(spiel.state);
+  pruefeFortschritt();
+  zeigeBank();
+  zeigeStatistik();
+});
 
 // ----- Tagesablauf -----
 
@@ -524,9 +969,10 @@ function schleife(jetzt) {
   requestAnimationFrame(schleife);
   const dt = Math.min(0.25, (jetzt - letzteZeit) / 1000);
   letzteZeit = jetzt;
+  startAnimation(dt);
   if (!spiel || !$('spiel').classList.contains('aktiv')) return;
   const { state, tag } = spiel;
-  if (spiel.tempo > 0 && tag && !tag.fertig && !$('bericht').open) {
+  if (spiel.tempo > 0 && tag && !tag.fertig && !document.querySelector('dialog[open]')) {
     let rest = dt * spiel.tempo * SPIELSEKUNDEN_PRO_SEKUNDE;
     while (rest > 0) {
       const d = Math.min(4, rest);
@@ -535,7 +981,9 @@ function schleife(jetzt) {
     }
     if (tag.fertig) tagesende();
   }
-  zeichner.zeichne(state, tag, spiel);
+  zeichner.animiere(dt);
+  spiel.bildDt = dt;
+  zeichner.zeichne(state, spiel.tag, spiel);
   aktualisiereLeiste();
   if (jetzt - letzteInfo > 700 && spiel.auswahl) {
     letzteInfo = jetzt;
@@ -545,47 +993,56 @@ function schleife(jetzt) {
 
 function aktualisiereLeiste() {
   const { state, tag } = spiel;
-  const heute = tag ? tag.einnahmen.tickets + tag.einnahmen.huetten : 0;
-  $('geld').textContent = euro(state.geld);
-  $('geld').title = heute ? `+ ${euro(heute)} Einnahmen heute (werden abends gebucht)` : '';
+  const heute = tag ? tag.einnahmen.tickets + tag.einnahmen.huetten + tag.einnahmen.verleih + tag.einnahmen.skischule : 0;
+  $('geld').textContent = istSandbox(state) ? '∞' : euro(state.geld);
+  $('geld-box').dataset.tip = heute ? `Kontostand. Heute schon +${euro(heute)}, gebucht wird abends.` : 'Kontostand. Einnahmen des Tages werden abends gebucht.';
   $('datum').textContent = datumText(state);
   $('uhr').textContent = tag ? uhrzeit(tag.zeit) : '08:30';
   const w = WETTER[state.wetter];
   $('wetter').textContent = `${w.symbol} ${w.name}`;
   $('gaeste').textContent = tag ? `${anzahlAufDemBerg(tag)} / ${tag.gaeste.length}` : '0';
   $('ruf').textContent = `${Math.round(state.ruf * 100)} %`;
+  $('stufe-box').hidden = state.modus !== 'karriere';
+  $('stufe').textContent = `Stufe ${stufe(state)}`;
+  $('stufe-fortschritt').style.width = `${stufenFortschritt(state) * 100}%`;
+  $('bank-knopf').hidden = istSandbox(state);
 }
 
 function tagesende() {
   const { state, tag } = spiel;
   const { bericht, saisonEnde } = beendeTag(state, tag);
   spiel.tag = null;
+  state.zuletzt = Date.now();
   speicher.speichere(state);
+  klang.tagesende();
   const gewinn = bericht.einnahmen - bericht.kosten.summe;
   const w = WETTER[bericht.wetter];
-  $('bericht').innerHTML = `
+  const zeile = (name, wert, klasse = '') => (wert ? `<dt>${name}</dt><dd class="${klasse}">${euro(wert)}</dd>` : '');
+  zeigeDialog('bericht', `
     <h2>Tagesbericht · Tag ${bericht.tag}</h2>
     <p class="leise">${w.symbol} ${w.name}</p>
-    <dl class="werte gross">
-      <dt>Gäste</dt><dd>${bericht.gaeste}</dd>
-      <dt>Abfahrten</dt><dd>${bericht.fahrten.toLocaleString('de-DE')}</dd>
-      <dt>Zufriedenheit</dt><dd>${bericht.zufriedenheit === null ? '–' : prozent(bericht.zufriedenheit * 100)}</dd>
-      <dt>Ø Wartezeit pro Liftfahrt</dt><dd>${(bericht.wartezeit / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min</dd>
-      <dt>Tickets</dt><dd>${euro(bericht.einnahmenTickets)}</dd>
-      <dt>Hütten</dt><dd>${euro(bericht.einnahmenHuetten)}</dd>
-      <dt>Lifte</dt><dd>${euro(-bericht.kosten.lifte)}</dd>
-      <dt>Pistenpflege</dt><dd>${euro(-bericht.kosten.pflege)}</dd>
-      <dt>Hüttenbetrieb</dt><dd>${euro(-bericht.kosten.huetten)}</dd>
-      <dt><b>Ergebnis</b></dt><dd><b class="${gewinn >= 0 ? 'plus' : 'minus'}">${euro(gewinn)}</b></dd>
+    <div class="kacheln">
+      <div><b>${bericht.gaeste}</b><span>Gäste</span></div>
+      <div><b>${bericht.fahrten.toLocaleString('de-DE')}</b><span>Abfahrten</span></div>
+      <div><b>${bericht.zufriedenheit === null ? '–' : prozent(bericht.zufriedenheit * 100)}</b><span>Zufriedenheit</span></div>
+      <div><b>${(bericht.wartezeit / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min</b><span>Ø Warten pro Lift</span></div>
+    </div>
+    <dl class="werte">
+      ${zeile('Tickets', bericht.einnahmenTickets)}
+      ${zeile('Hütten', bericht.einnahmenHuetten)}
+      ${zeile('Skiverleih', bericht.einnahmenVerleih)}
+      ${zeile('Skischule', bericht.einnahmenSkischule)}
+      ${zeile('Lifte', -bericht.kosten.lifte)}
+      ${zeile('Pistenpflege', -bericht.kosten.pflege)}
+      ${zeile('Gebäude', -bericht.kosten.gebaeude)}
+      ${zeile('Zinsen', -bericht.kosten.zinsen)}
+      <dt><b>Ergebnis</b></dt><dd><b class="${gewinn >= 0 ? 'plus' : 'minus'}">${istSandbox(state) ? '–' : euro(gewinn)}</b></dd>
       <dt>Ruf</dt><dd>${prozent(bericht.ruf * 100)}</dd>
     </dl>
     ${bericht.hinweise.length ? `<ul class="hinweise">${bericht.hinweise.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : '<p>Keine Beschwerden. 👍</p>'}
     ${saisonEnde ? `<div class="hinweis"><b>Die Saison ist vorbei!</b> Bisher ${state.gesamt.gaeste.toLocaleString('de-DE')} Gäste, Einnahmen ${euro(state.gesamt.einnahmen)}, Ausgaben ${euro(state.gesamt.ausgaben)}. Weiter geht es mit Saison ${state.saison}.</div>` : ''}
-    <button id="naechster-tag" class="gross primaer">Nächster Tag</button>`;
-  $('bericht').showModal();
-  $('naechster-tag').addEventListener('click', () => {
-    $('bericht').close();
-  });
+    <button class="gross primaer" data-schliessen>Nächster Tag</button>`);
+  pruefeFortschritt();
 }
 
 $('bericht').addEventListener('close', () => {
@@ -599,28 +1056,52 @@ $('bericht').addEventListener('close', () => {
 
 $('menue').addEventListener('click', () => {
   setzeTempo(0);
-  $('menue-dialog').showModal();
+  $('opt-ton').checked = tonAn();
+  $('opt-tilt').checked = optionen.tiltShift;
+  $('opt-licht').checked = optionen.tageslicht;
+  $('opt-wetter').checked = optionen.wetter;
+  zeigeDialog('menue-dialog');
 });
+for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter']]) {
+  $(id).addEventListener('change', () => {
+    optionen[key] = $(id).checked;
+    zeichner.optionen[key] = optionen[key];
+    speichereOptionen();
+  });
+}
+$('opt-ton').addEventListener('change', () => setzeTon($('opt-ton').checked));
 $('m-schliessen').addEventListener('click', () => $('menue-dialog').close());
 $('m-speichern').addEventListener('click', () => {
+  spiel.state.zuletzt = Date.now();
   speicher.speichere(spiel.state);
   $('menue-dialog').close();
   meldung('Gespeichert. Die Einnahmen des laufenden Tages werden erst am Abend gebucht.', 'ok');
 });
 $('m-hilfe').addEventListener('click', () => {
   $('menue-dialog').close();
-  $('hilfe').showModal();
+  zeigeDialog('hilfe');
 });
 $('m-uebersicht').addEventListener('click', () => {
+  spiel.state.zuletzt = Date.now();
   speicher.speichere(spiel.state);
   $('menue-dialog').close();
   spiel = null;
+  $('tutorial').hidden = true;
   zeigeStart();
 });
-for (const b of document.querySelectorAll('[data-schliessen]')) b.addEventListener('click', () => b.closest('dialog').close());
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-schliessen]');
+  if (b) b.closest('dialog')?.close();
+});
+window.addEventListener('beforeunload', () => {
+  if (spiel) {
+    spiel.state.zuletzt = Date.now();
+    speicher.speichere(spiel.state);
+  }
+});
 
 // Testhilfe für Browser-Tests: Zugriff auf den Spielzustand.
-window.__skiresort = { get spiel() { return spiel; }, zeichner, TAG_DAUER };
+window.__skiresort = { get spiel() { return spiel; }, zeichner };
 
 zeigeStart();
 requestAnimationFrame(schleife);

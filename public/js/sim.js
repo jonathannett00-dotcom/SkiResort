@@ -1,7 +1,7 @@
 // Tagessimulation: Gäste kommen an, stehen an, fahren Lift und Piste, kehren ein, gehen heim.
 
 import {
-  LIFT_TYPEN, HUETTE, erwarteteGaeste, knotenById, tagesKosten, wuerfleWetter, SAISON_TAGE,
+  LIFT_TYPEN, GEBAEUDE, erwarteteGaeste, parkplaetze, knotenById, tagesKosten, wuerfleWetter, SAISON_TAGE,
 } from './game.js';
 import { erzeugeRng, gewichtet } from './rng.js';
 
@@ -38,8 +38,49 @@ export function baueNetz(state) {
     }
     pistenLaengen.set(p.id, kum);
   }
-  const huetten = new Set(state.huetten.map((h) => h.knoten));
-  return { aus, pistenLaengen, huetten };
+  const gebaeude = new Map();
+  for (const h of state.gebaeude) {
+    if (!gebaeude.has(h.knoten)) gebaeude.set(h.knoten, new Set());
+    gebaeude.get(h.knoten).add(h.typ);
+  }
+  const heimweg = [0, 1, 2].map((k) => heimwege(state, aus, k));
+  return { aus, pistenLaengen, gebaeude, heimweg };
+}
+
+/**
+ * Kürzester Weg (nach Zeit) von jedem Knoten zum Eingang für ein Können (Dijkstra rückwärts).
+ * Liefert pro Knoten die nächste Kante.
+ */
+function heimwege(state, aus, koennen) {
+  const naechste = new Map();
+  if (state.eingang === null) return naechste;
+  const rein = new Map(); // Ziel -> Kanten, die dort ankommen
+  for (const [von, kanten] of aus) {
+    for (const k of kanten) {
+      if (k.art === 'piste' && STUFE[k.schwierigkeit] > koennen) continue;
+      const kosten = k.art === 'lift' ? k.dauer + 120 : k.laenge / SKI_TEMPO[koennen];
+      if (!rein.has(k.ziel)) rein.set(k.ziel, []);
+      rein.get(k.ziel).push({ von, kante: k, kosten });
+    }
+  }
+  const dist = new Map([[state.eingang, 0]]);
+  const offen = [state.eingang];
+  const fertig = new Set();
+  while (offen.length) {
+    offen.sort((a, b) => dist.get(a) - dist.get(b));
+    const u = offen.shift();
+    if (fertig.has(u)) continue;
+    fertig.add(u);
+    for (const r of rein.get(u) || []) {
+      const d = dist.get(u) + r.kosten;
+      if (d < (dist.get(r.von) ?? Infinity)) {
+        dist.set(r.von, d);
+        naechste.set(r.von, r.kante);
+        offen.push(r.von);
+      }
+    }
+  }
+  return naechste;
 }
 
 /** Beginnt einen neuen Tag: Wetter, Gästezahl, Ankunfts- und Abreisezeiten. */
@@ -55,7 +96,9 @@ export function starteTag(state) {
     schlangen: new Map(),
     guthaben: new Map(),
     netz: baueNetz(state),
-    einnahmen: { tickets: 0, huetten: 0 },
+    einnahmen: { tickets: 0, huetten: 0, verleih: 0, skischule: 0 },
+    ereignisse: [], // für Animationen: { art, betrag, knoten }
+    heimgekehrt: 0,
     beschwerden: { stau: new Map(), sackgasse: 0, zuSchwer: 0 },
     fertig: false,
   };
@@ -99,12 +142,13 @@ function wartezeitSchaetzung(tag, state, kante) {
 function entscheide(state, tag, g, rng) {
   const optionen = tag.netz.aus.get(g.knoten) || [];
   // Einkehren ab Mittag, einmal am Tag.
-  if (tag.netz.huetten.has(g.knoten) && !g.huette && tag.zeit > 3 * 3600 && rng() < 0.55) {
+  if (tag.netz.gebaeude.get(g.knoten)?.has('huette') && !g.huette && tag.zeit > 3 * 3600 && rng() < 0.55) {
     g.zustand = 'huette';
     g.huette = true;
     g.dauer = (30 + rng() * 30) * 60;
     g.fortschritt = 0;
-    tag.einnahmen.huetten += HUETTE.ausgabe;
+    tag.einnahmen.huetten += GEBAEUDE.huette.ausgabe;
+    ereignis(tag, 'geld', GEBAEUDE.huette.ausgabe, g.knoten);
     return;
   }
   const pisten = optionen.filter((o) => o.art === 'piste');
@@ -134,6 +178,10 @@ function entscheide(state, tag, g, rng) {
     verlassen(g);
     return;
   }
+  starteKante(tag, g, o, rng);
+}
+
+function starteKante(tag, g, o, rng) {
   if (o.art === 'lift') {
     g.zustand = 'warten';
     g.kante = o;
@@ -148,11 +196,34 @@ function entscheide(state, tag, g, rng) {
   }
 }
 
+function ereignis(tag, art, betrag, knoten) {
+  tag.ereignisse.push({ art, betrag, knoten });
+  if (tag.ereignisse.length > 200) tag.ereignisse.shift();
+}
+
+/** Am Abend: über den kürzesten Weg zurück zum Parkplatz. */
+function heimkehren(state, tag, g, rng) {
+  if (g.knoten === state.eingang) {
+    tag.heimgekehrt++;
+    verlassen(g);
+    return;
+  }
+  const kante = tag.netz.heimweg[g.koennen].get(g.knoten);
+  if (!kante) {
+    g.aerger = g.aerger || 'keinHeimweg';
+    tag.beschwerden.keinHeimweg = (tag.beschwerden.keinHeimweg || 0) + 1;
+    verlassen(g);
+    return;
+  }
+  starteKante(tag, g, kante, rng);
+}
+
 function verlassen(g) {
   g.zustand = 'weg';
   // Bis zu zehn Abfahrten machen glücklich, Warten über 30 Minuten am Tag ärgert.
   let z = 0.45 + Math.min(g.fahrten, 10) * 0.05 - (Math.max(0, g.wartezeit - 30 * 60) / 3600) * 0.3;
   if (g.huette) z += 0.08;
+  if (g.kurs) z += 0.1;
   if (g.aerger) z -= 0.3;
   g.zufriedenheit = Math.max(0, Math.min(1, z));
 }
@@ -170,6 +241,18 @@ export function schritt(state, tag, dt) {
         g.knoten = state.eingang;
         tag.angekommen++;
         tag.einnahmen.tickets += state.preis;
+        let ausgabe = state.preis;
+        const amEingang = tag.netz.gebaeude.get(state.eingang);
+        if (amEingang?.has('verleih') && rng() < GEBAEUDE.verleih.anteil) {
+          tag.einnahmen.verleih += GEBAEUDE.verleih.ausgabe;
+          ausgabe += GEBAEUDE.verleih.ausgabe;
+        }
+        if (g.koennen === 0 && rng() < GEBAEUDE.skischule.anteil && state.gebaeude.some((h) => h.typ === 'skischule')) {
+          g.kurs = true;
+          tag.einnahmen.skischule += GEBAEUDE.skischule.ausgabe;
+          ausgabe += GEBAEUDE.skischule.ausgabe;
+        }
+        ereignis(tag, 'geld', ausgabe, state.eingang);
       } else continue;
     }
     if (g.zustand === 'lift' || g.zustand === 'piste' || g.zustand === 'huette' || g.zustand === 'pause') {
@@ -184,7 +267,7 @@ export function schritt(state, tag, dt) {
         g.kante = null;
         g.zustand = 'knoten';
         // Nach einer Abfahrt verschnaufen manche kurz.
-        if (warPiste && rng() < 0.3) {
+        if (warPiste && rng() < 0.3 && tag.zeit < g.abreise) {
           g.zustand = 'pause';
           g.fortschritt = 0;
           g.dauer = (5 + rng() * 15) * 60;
@@ -192,7 +275,7 @@ export function schritt(state, tag, dt) {
       }
     }
     if (g.zustand === 'knoten') {
-      if (tag.zeit >= g.abreise) verlassen(g);
+      if (tag.zeit >= g.abreise) heimkehren(state, tag, g, rng);
       else entscheide(state, tag, g, rng);
     }
   }
@@ -280,7 +363,9 @@ export function beendeTag(state, tag) {
   state.rng = tag.rngZustand; // Zufall läuft über die Tage weiter
   const kosten = tagesKosten(state);
   // Einnahmen werden erst am Abend gebucht: Ein Spielstand mitten am Tag enthält sie nicht.
-  state.geld += tag.einnahmen.tickets + tag.einnahmen.huetten - kosten.summe;
+  const e = tag.einnahmen;
+  const einnahmen = e.tickets + e.huetten + e.verleih + e.skischule;
+  if (state.modus !== 'sandbox') state.geld += einnahmen - kosten.summe;
   if (zufriedenheit !== null) state.ruf = Math.max(0, Math.min(1, state.ruf * 0.8 + zufriedenheit * 0.2));
 
   const hinweise = [];
@@ -297,6 +382,8 @@ export function beendeTag(state, tag) {
   if (state.eingang === null) hinweise.push('Setze zuerst den Eingang mit Parkplatz, sonst kommen keine Gäste.');
   else if (!state.lifte.length || !state.pisten.length) hinweise.push('Ohne Lift und Piste kommen keine Gäste.');
   if (!state.pisten.some((p) => p.schwierigkeit === 'blau') && state.pisten.length) hinweise.push('Es gibt keine blaue Piste. Viele Familien bleiben weg.');
+  if (tag.beschwerden.keinHeimweg > 0) hinweise.push(`${tag.beschwerden.keinHeimweg} Gäste fanden abends keinen Weg zurück zum Parkplatz. Baue eine passende Talabfahrt oder einen Lift mit Talfahrt.`);
+  if (tag.angekommen > 0 && tag.angekommen >= parkplaetze(state) * 0.97) hinweise.push('Der Parkplatz war voll. Ein Parkhaus am Eingang bringt mehr Gäste.');
 
   const bericht = {
     saison: state.saison,
@@ -306,9 +393,12 @@ export function beendeTag(state, tag) {
     fahrten,
     zufriedenheit,
     wartezeit,
-    einnahmen: tag.einnahmen.tickets + tag.einnahmen.huetten,
-    einnahmenTickets: tag.einnahmen.tickets,
-    einnahmenHuetten: tag.einnahmen.huetten,
+    einnahmen,
+    einnahmenTickets: e.tickets,
+    einnahmenHuetten: e.huetten,
+    einnahmenVerleih: e.verleih,
+    einnahmenSkischule: e.skischule,
+    heimgekehrt: tag.heimgekehrt,
     kosten,
     ruf: state.ruf,
     hinweise,
@@ -318,6 +408,11 @@ export function beendeTag(state, tag) {
   state.gesamt.gaeste += bericht.gaeste;
   state.gesamt.einnahmen += bericht.einnahmen;
   state.gesamt.ausgaben += kosten.summe;
+  state.gesamt.tage = (state.gesamt.tage || 0) + 1;
+  state.gesamt.besterTag = Math.max(state.gesamt.besterTag || 0, bericht.gaeste);
+  if (zufriedenheit !== null && bericht.gaeste >= 20) {
+    state.gesamt.besteZufriedenheit = Math.max(state.gesamt.besteZufriedenheit || 0, zufriedenheit);
+  }
 
   state.tag += 1;
   let saisonEnde = false;

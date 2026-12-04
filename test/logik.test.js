@@ -6,11 +6,19 @@ import {
 } from '../public/js/geo.js';
 import { gelaendeAusHoehen, hoeheBei, analysierePiste, hoehenlinien, neigungBei } from '../public/js/terrain.js';
 import {
-  neuesSpiel, setzeEingang, baueLift, bauePiste, baueHuette, reisseAb, liftVorschau, erwarteteGaeste,
-  tagesKosten, serialisiere, deserialisiere, STARTGELD, datumText,
+  neuesSpiel as neuesSpielRoh, setzeEingang, baueLift, bauePiste, baueHuette, reisseAb, liftVorschau, erwarteteGaeste,
+  tagesKosten, serialisiere, deserialisiere, STARTGELD, datumText, baueGebaeude, ruesteAuf, aufruestVorschau,
+  nimmKredit, tilgeKredit, stufe, offlineErtrag, migriere, kreditRahmen,
 } from '../public/js/game.js';
 import { starteTag, simuliereRest, beendeTag, schritt, aktualisiereNetz, gastPosition, uhrzeit } from '../public/js/sim.js';
 import { erzeugeRng } from '../public/js/rng.js';
+
+// Für die meisten Tests sind alle Anlagen freigeschaltet.
+function neuesSpiel(opt) {
+  const s = neuesSpielRoh(opt);
+  s.gesamt.gaeste = 1e6;
+  return s;
+}
 
 // Ein gleichmäßiger Hang: Norden (y = 0) oben auf 2000 m, nach Süden fällt er mit gefaelle %.
 function hang(gefaelle = 30, n = 65, groesse = 2000) {
@@ -101,6 +109,7 @@ test('Hütte nur an Knoten, Abriss erstattet anteilig und räumt auf', () => {
   assert.equal(s.geld, vorher + Math.round(lift.wert * 0.3));
   assert.equal(s.lifte.length, 0);
   assert.equal(s.knoten.length, 2); // Pistenenden und Hütte bleiben
+  assert.equal(s.gebaeude.length, 1);
 });
 
 test('Simulation: Gäste kommen, fahren und zahlen; Bericht wird geschrieben', () => {
@@ -186,4 +195,104 @@ test('Gebiet am laufenden Tag eröffnet: Gäste kommen trotzdem noch', () => {
   assert.ok(tag.gaeste.every((g) => g.ankunft >= tag.zeit));
   simuliereRest(s, tag);
   assert.ok(beendeTag(s, tag).bericht.gaeste > 20);
+});
+
+test('Freischaltung nach Stufen in der Karriere', () => {
+  const gel = hang(20);
+  const s = neuesSpielRoh({ mitte: { lon: 0, lat: 0 }, groesse: 2000, n: 65 });
+  assert.equal(stufe(s), 1);
+  assert.match(liftVorschau(s, gel, 'sessellift', { x: 500, y: 1500 }, { x: 500, y: 500 }).fehler, /Stufe 2/);
+  assert.equal(liftVorschau(s, gel, 'schlepplift', { x: 500, y: 1500 }, { x: 500, y: 500 }).fehler, null);
+  s.gesamt.gaeste = 800;
+  assert.equal(stufe(s), 2);
+  const sand = neuesSpielRoh({ mitte: { lon: 0, lat: 0 }, groesse: 2000, n: 65, modus: 'sandbox' });
+  assert.equal(liftVorschau(sand, gel, 'gondel', { x: 500, y: 1500 }, { x: 500, y: 500 }).fehler, null);
+  sand.geld = 0;
+  assert.ok(baueLift(sand, gel, 'gondel', { x: 500, y: 1500 }, { x: 500, y: 500 }).ok);
+  assert.equal(sand.geld, 0);
+});
+
+test('Lift aufrüsten: Schlepplift wird Sessellift, Anrechnung des alten Werts', () => {
+  const gel = hang(20);
+  const s = neuesSpiel({ mitte: { lon: 0, lat: 0 }, groesse: 2000, n: 65 });
+  const { lift } = baueLift(s, gel, 'schlepplift', { x: 500, y: 1500 }, { x: 500, y: 500 });
+  const alt = lift.wert;
+  const v = aufruestVorschau(s, lift.id);
+  assert.equal(v.neu, 'sessellift');
+  const geld = s.geld;
+  assert.ok(ruesteAuf(s, lift.id).ok);
+  assert.equal(lift.typ, 'sessellift');
+  assert.equal(s.geld, geld - (v.neuWert - Math.round(alt * 0.5)));
+  s.geld = 1e8;
+  assert.ok(ruesteAuf(s, lift.id).ok);
+  assert.match(aufruestVorschau(s, lift.id).fehler, /höchsten/);
+});
+
+test('Gebäude: Verleih und Parkhaus nur am Eingang, Parkplatz begrenzt Gäste', () => {
+  const { s } = aufgebautesGebiet();
+  assert.match(baueGebaeude(s, 'verleih', { x: 1000, y: 310 }).fehler, /Eingang/);
+  assert.ok(baueGebaeude(s, 'verleih', { x: 1000, y: 1800 }).ok);
+  assert.ok(baueGebaeude(s, 'skischule', { x: 1000, y: 1800 }).ok);
+  s.geld = 1e9;
+  for (let i = 0; i < 40; i++) bauePiste(s, hang(20), [{ x: 1000, y: 300 }, { x: 1000 + (i % 2 ? 1 : -1) * (100 + i * 15), y: 1000 }, { x: 1000, y: 1800 }]);
+  s.ruf = 1;
+  s.wetter = 'neuschnee';
+  assert.equal(erwarteteGaeste(s), 500);
+  assert.ok(baueGebaeude(s, 'parkhaus', { x: 1000, y: 1800 }).ok);
+  assert.ok(erwarteteGaeste(s) > 500);
+  const tag = starteTag(s);
+  simuliereRest(s, tag);
+  const { bericht } = beendeTag(s, tag);
+  assert.ok(bericht.einnahmenVerleih > 0);
+  assert.ok(bericht.einnahmenSkischule > 0);
+});
+
+test('Kredit mit Zinsen, Tilgung und Rahmen', () => {
+  const s = neuesSpiel({ mitte: { lon: 0, lat: 0 }, groesse: 2000 });
+  assert.ok(nimmKredit(s, 1_000_000).ok);
+  assert.equal(tagesKosten(s).zinsen, 500);
+  assert.equal(nimmKredit(s, kreditRahmen(s)).ok, false);
+  assert.ok(tilgeKredit(s, 2_000_000).ok);
+  assert.equal(s.kredit, 0);
+});
+
+test('Gäste fahren abends über den kürzesten Weg zum Parkplatz', () => {
+  const { s } = aufgebautesGebiet();
+  const tag = starteTag(s);
+  simuliereRest(s, tag);
+  const { bericht } = beendeTag(s, tag);
+  assert.ok(bericht.heimgekehrt > bericht.gaeste * 0.5, `${bericht.heimgekehrt} von ${bericht.gaeste}`);
+});
+
+test('Offline-Ertrag und Migration alter Spielstände', () => {
+  const { s } = aufgebautesGebiet();
+  const tag = starteTag(s);
+  simuliereRest(s, tag);
+  beendeTag(s, tag);
+  s.zuletzt = Date.now() - 5 * 3_600_000;
+  const o = offlineErtrag(s);
+  assert.ok(o.betrag > 0 && Math.abs(o.stunden - 5) < 0.01);
+  s.zuletzt = Date.now() - 100 * 3_600_000;
+  assert.equal(offlineErtrag(s).stunden, 24);
+  const alt = { version: 1, huetten: [{ id: 9, knoten: 1, name: 'Hütte 1', wert: 1 }], gesamt: { gaeste: 0, einnahmen: 0, ausgaben: 0 } };
+  const neu = migriere(alt);
+  assert.equal(neu.version, 2);
+  assert.equal(neu.gebaeude[0].typ, 'huette');
+});
+
+test('Szenario-Sterne und Erfolge', async () => {
+  const { SZENARIEN, szenarioStand, pruefeErfolge } = await import('../public/js/ziele.js');
+  const sz = SZENARIEN[0];
+  const s = neuesSpielRoh({ mitte: sz.mitte, groesse: 2000, n: 65, modus: 'szenario', szenario: sz.id, geld: sz.startgeld });
+  const gel = hang(20);
+  s.geld = 1e8;
+  setzeEingang(s, gel, { x: 1000, y: 1800 });
+  baueLift(s, gel, 'sessellift', { x: 1000, y: 1800 }, { x: 1000, y: 300 });
+  for (const dx of [-300, 0, 300]) bauePiste(s, gel, [{ x: 1000, y: 300 }, { x: 1000 + dx, y: 1000 }, { x: 1000, y: 1800 }]);
+  const stand = szenarioStand(s);
+  assert.equal(stand.sterne, 1);
+  assert.equal(stand.tageUebrig, sz.tage);
+  const neu = pruefeErfolge(s).map((e) => e.id);
+  assert.ok(neu.includes('erste-piste') && neu.includes('erster-lift'));
+  assert.equal(pruefeErfolge(s).length, 0);
 });

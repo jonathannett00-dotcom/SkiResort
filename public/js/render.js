@@ -2,8 +2,9 @@
 
 import { hoeheBei, hoehenlinien, SCHWIERIGKEITEN } from './terrain.js';
 import { schattierung } from './kacheln.js';
-import { LIFT_TYPEN, knotenById } from './game.js';
-import { gastPosition } from './sim.js';
+import { LIFT_TYPEN, GEBAEUDE, knotenById } from './game.js';
+import { gastPosition, TAG_DAUER } from './sim.js';
+import { Effekte, tageslicht, tiltShift, easing } from './effekte.js';
 
 export const BAUMGRENZE = 1900;
 
@@ -105,10 +106,84 @@ export class Zeichner {
     this.ox = 0;
     this.oy = 0;
     this.gel = null;
+    this.effekte = new Effekte();
+    this.optionen = { tiltShift: false, tageslicht: true, wetter: true };
+    this.zoomZiel = null;
+    this.flug = null;
+    this.geldSammler = new Map();
+    this.geldUhr = 0;
+    this.bauAnimationen = new Map(); // Schlüssel -> Startzeit, für das Aufploppen neuer Anlagen
+    this.uhr = 0;
+  }
+
+  /** Neue Anlage kurz aufploppen lassen. */
+  ploppe(schluessel) {
+    this.bauAnimationen.set(schluessel, this.uhr);
+  }
+
+  ploppSkala(schluessel) {
+    const t0 = this.bauAnimationen.get(schluessel);
+    if (t0 === undefined) return 1;
+    const t = (this.uhr - t0) / 0.45;
+    if (t >= 1) {
+      this.bauAnimationen.delete(schluessel);
+      return 1;
+    }
+    return easing.ausZurueck(t);
+  }
+
+  /** Kamera weich zu einem Weltpunkt fliegen lassen. */
+  fliegeZu(p, skala = this.skala, dauer = 0.6) {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    this.flug = {
+      von: { skala: this.skala, ox: this.ox, oy: this.oy },
+      nach: { skala, ox: w / 2 - p.x * skala, oy: h / 2 - p.y * skala },
+      t: 0, dauer,
+    };
+    this.zoomZiel = null;
+  }
+
+  /** Pro Bild: Kamera-Animationen und Effekte fortschreiben. */
+  animiere(dt) {
+    this.uhr += dt;
+    this.effekte.aktualisiere(dt);
+    if (this.flug) {
+      const f = this.flug;
+      f.t += dt;
+      const k = easing.einAus(Math.min(1, f.t / f.dauer));
+      this.skala = f.von.skala + (f.nach.skala - f.von.skala) * k;
+      this.ox = f.von.ox + (f.nach.ox - f.von.ox) * k;
+      this.oy = f.von.oy + (f.nach.oy - f.von.oy) * k;
+      if (f.t >= f.dauer) this.flug = null;
+    } else if (this.zoomZiel) {
+      const z = this.zoomZiel;
+      const neu = this.skala + (z.skala - this.skala) * (1 - Math.exp(-dt * 16));
+      const faktor = neu / this.skala;
+      this.skala = neu;
+      this.ox = z.sx - (z.sx - this.ox) * faktor;
+      this.oy = z.sy - (z.sy - this.oy) * faktor;
+      if (Math.abs(this.skala - z.skala) / z.skala < 0.002) this.zoomZiel = null;
+    }
+  }
+
+  /** Weiches Zoomen (Mausrad): Ziel setzen, die Bewegung folgt mit Easing. */
+  zoomeWeich(faktor, sx, sy) {
+    const basis = this.zoomZiel?.skala ?? this.skala;
+    this.flug = null;
+    this.zoomZiel = { skala: this.grenzeSkala(basis * faktor), sx, sy };
+  }
+
+  grenzeSkala(s) {
+    const min = (Math.min(this.canvas.clientWidth, this.canvas.clientHeight) / this.gel.groesse) * 0.5;
+    return Math.max(min, Math.min(8, s));
   }
 
   setzeGelaende(gel) {
     this.gel = gel;
+    this.geldSammler.clear();
+    this.effekte = new Effekte();
+    this.bauAnimationen.clear();
     this.bild = gelaendeBild(gel);
     this.linien = hoehenlinien(gel, 50).map((l) => {
       const p = new Path2D();
@@ -140,6 +215,8 @@ export class Zeichner {
   }
 
   verschiebe(dx, dy) {
+    this.flug = null;
+    this.zoomZiel = null;
     this.ox += dx;
     this.oy += dy;
   }
@@ -147,8 +224,9 @@ export class Zeichner {
   zoome(faktor, sx, sy) {
     const alt = this.skala;
     const g = this.gel.groesse;
-    const min = (Math.min(this.canvas.clientWidth, this.canvas.clientHeight) / g) * 0.5;
-    this.skala = Math.max(min, Math.min(8, this.skala * faktor));
+    this.flug = null;
+    this.zoomZiel = null;
+    this.skala = this.grenzeSkala(this.skala * faktor);
     const f = this.skala / alt;
     this.ox = sx - (sx - this.ox) * f;
     this.oy = sy - (sy - this.oy) * f;
@@ -169,6 +247,19 @@ export class Zeichner {
     ctx.fillRect(0, 0, w, h);
     if (!this.gel) return;
     const g = this.gel.groesse;
+    // Wackeln nach Abriss: Kamera kurz versetzen.
+    const wack = this.effekte.versatz();
+    this.ox += wack.x;
+    this.oy += wack.y;
+    try {
+      this.zeichneInhalt(state, tag, ui, ctx, dpr, w, h, g);
+    } finally {
+      this.ox -= wack.x;
+      this.oy -= wack.y;
+    }
+  }
+
+  zeichneInhalt(state, tag, ui, ctx, dpr, w, h, g) {
     const welt = () => ctx.setTransform(dpr * this.skala, 0, 0, dpr * this.skala, dpr * this.ox, dpr * this.oy);
     const bildschirm = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -195,13 +286,13 @@ export class Zeichner {
 
     // Pisten
     for (const p of state.pisten) {
-      this.zeichnePiste(p.punkte, SCHWIERIGKEITEN[p.schwierigkeit].farbe, ui.auswahl?.art === 'piste' && ui.auswahl.id === p.id);
+      this.zeichnePiste(p.punkte, SCHWIERIGKEITEN[p.schwierigkeit].farbe, ui.auswahl?.art === 'piste' && ui.auswahl.id === p.id, false, this.ploppSkala(`p${p.id}`));
     }
     // Lifte
     for (const l of state.lifte) {
       const a = knotenById(state, l.von);
       const b = knotenById(state, l.nach);
-      this.zeichneLift(a, b, LIFT_TYPEN[l.typ].farbe, ui.auswahl?.art === 'lift' && ui.auswahl.id === l.id);
+      this.zeichneLift(a, b, LIFT_TYPEN[l.typ].farbe, ui.auswahl?.art === 'lift' && ui.auswahl.id === l.id, false, this.ploppSkala(`l${l.id}`), l.typ);
     }
     // Knoten, Eingang, Hütten
     for (const k of state.knoten) {
@@ -214,9 +305,20 @@ export class Zeichner {
       ctx.fill();
       ctx.stroke();
     }
-    for (const hu of state.huetten) {
+    const proKnoten = new Map();
+    for (const hu of state.gebaeude) {
       const k = knotenById(state, hu.knoten);
-      if (k) this.zeichneHuette(this.zuBild(k), ui.auswahl?.art === 'huette' && ui.auswahl.id === hu.id);
+      if (!k) continue;
+      const i = proKnoten.get(k.id) || 0;
+      proKnoten.set(k.id, i + 1);
+      const p = this.zuBild(k);
+      const markiert = ui.auswahl?.art === 'gebaeude' && ui.auswahl.id === hu.id;
+      const skala = this.ploppSkala(`g${hu.id}`);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(skala, skala);
+      this.zeichneGebaeude(hu.typ, { x: 0, y: 0 }, i, markiert);
+      ctx.restore();
     }
     if (state.eingang !== null) {
       const k = knotenById(state, state.eingang);
@@ -255,6 +357,19 @@ export class Zeichner {
           x += Math.cos(winkel) * r;
           y += Math.sin(winkel) * r;
         }
+        if (gast.zustand === 'piste') {
+          // Kleine Spur hinter dem Skifahrer zeigt die Fahrtrichtung.
+          const vorher = gastPosition(state, tag, { ...gast, fortschritt: Math.max(0, gast.fortschritt - 0.025) });
+          if (vorher) {
+            const q = this.zuBild(vorher);
+            ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(q.x, q.y);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+          }
+        }
         ctx.fillStyle = gast.zustand === 'lift' ? '#222' : farben[gast.koennen];
         ctx.beginPath();
         ctx.arc(x, y, gast.zustand === 'lift' ? 2 : 2.6, 0, Math.PI * 2);
@@ -287,12 +402,51 @@ export class Zeichner {
       ctx.strokeStyle = '#ffd43b';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 9 + Math.sin(this.uhr * 6) * 1.5, 0, Math.PI * 2);
       ctx.stroke();
     }
+
+    // Beträge über Kassen und Hütten (gesammelt, damit es bei hohem Tempo nicht flimmert)
+    if (tag) {
+      for (const e of tag.ereignisse.splice(0)) {
+        if (e.art === 'geld') this.geldSammler.set(e.knoten, (this.geldSammler.get(e.knoten) || 0) + e.betrag);
+      }
+      if (this.uhr - this.geldUhr > 0.4) {
+        this.geldUhr = this.uhr;
+        for (const [knoten, betrag] of this.geldSammler) {
+          const k = knotenById(state, knoten);
+          if (!k) continue;
+          const p = this.zuBild(k);
+          this.effekte.betrag(p.x + (Math.random() - 0.5) * 16, p.y - 16, `+${Math.round(betrag).toLocaleString('de-DE')} €`);
+          ui.beiGeld?.();
+        }
+        this.geldSammler.clear();
+      }
+    }
+
+    // Tageslicht: kühler Morgen, goldener Abend, Dämmerung
+    if (this.optionen.tageslicht && tag) {
+      const licht = tageslicht(tag.zeit / TAG_DAUER);
+      if (licht.staerke > 0) {
+        ctx.fillStyle = `rgba(${licht.farbe}, ${licht.staerke})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+    }
+    // Wetter: Schneefall bei Neuschnee, Schneetreiben bei Sturm
+    if (this.optionen.wetter) {
+      const staerke = { neuschnee: 0.8, sturm: 1, wolken: 0.1 }[state.wetter] ?? 0;
+      this.effekte.zeichneSchnee(ctx, w, h, ui.bildDt ?? 0.016, staerke, state.wetter === 'sturm' ? 160 : 10);
+      if (state.wetter === 'sturm') {
+        ctx.fillStyle = 'rgba(200, 210, 225, 0.18)';
+        ctx.fillRect(0, 0, w, h);
+      }
+    }
+    if (this.optionen.tiltShift) tiltShift(ctx, this.canvas, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.effekte.zeichne(ctx);
   }
 
-  zeichnePiste(punkte, farbe, markiert, vorschau = false) {
+  zeichnePiste(punkte, farbe, markiert, vorschau = false, plopp = 1) {
     const ctx = this.ctx;
     const pfad = new Path2D();
     punkte.forEach((q, i) => {
@@ -300,7 +454,7 @@ export class Zeichner {
       if (i === 0) pfad.moveTo(p.x, p.y);
       else pfad.lineTo(p.x, p.y);
     });
-    const breite = Math.max(4, Math.min(12, this.skala * 25));
+    const breite = Math.max(4, Math.min(12, this.skala * 25)) * plopp;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (markiert) {
@@ -318,10 +472,12 @@ export class Zeichner {
     ctx.globalAlpha = 1;
   }
 
-  zeichneLift(a, b, farbe, markiert, vorschau = false) {
+  zeichneLift(a, b, farbe, markiert, vorschau = false, plopp = 1, typ = null) {
     const ctx = this.ctx;
     const pa = this.zuBild(a);
-    const pb = this.zuBild(b);
+    const pbVoll = this.zuBild(b);
+    // Beim Bauen wächst das Seil von der Tal- zur Bergstation.
+    const pb = { x: pa.x + (pbVoll.x - pa.x) * Math.min(1, plopp), y: pa.y + (pbVoll.y - pa.y) * Math.min(1, plopp) };
     if (markiert) {
       ctx.strokeStyle = '#ffd43b';
       ctx.lineWidth = 9;
@@ -353,6 +509,21 @@ export class Zeichner {
       ctx.lineTo(x + nx * 4, y + ny * 4);
       ctx.stroke();
     }
+    if (typ && !vorschau) {
+      // Umlaufende Sessel/Kabinen als kleine Rechtecke
+      const abstandPx = typ === 'gondel' ? 26 : 16;
+      const lenPx = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+      const tempo = LIFT_TYPEN[typ].tempo * this.skala;
+      const versatz = (this.uhr * tempo) % abstandPx;
+      ctx.fillStyle = typ === 'gondel' ? '#c77dff' : typ === 'sessellift' ? '#495057' : '#8d6e63';
+      for (let d = versatz; d < lenPx; d += abstandPx) {
+        const t = d / lenPx;
+        const x = pa.x + (pb.x - pa.x) * t + nx * 3;
+        const y = pa.y + (pb.y - pa.y) * t + ny * 3;
+        const s = typ === 'gondel' ? 3.2 : 2;
+        ctx.fillRect(x - s, y - s, s * 2, s * 2);
+      }
+    }
     for (const p of [pa, pb]) {
       ctx.fillStyle = farbe;
       ctx.fillRect(p.x - 5, p.y - 5, 10, 10);
@@ -362,9 +533,9 @@ export class Zeichner {
     }
   }
 
-  zeichneHuette(p, markiert) {
+  zeichneGebaeude(typ, p, index, markiert) {
     const ctx = this.ctx;
-    const x = p.x + 12;
+    const x = p.x + 12 + index * 22;
     const y = p.y - 12;
     if (markiert) {
       ctx.fillStyle = '#ffd43b';
@@ -372,17 +543,33 @@ export class Zeichner {
       ctx.arc(x, y, 14, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#8d5a2b';
-    ctx.fillRect(x - 8, y - 2, 16, 10);
-    ctx.fillStyle = '#c0392b';
+    if (typ === 'huette') {
+      ctx.fillStyle = '#8d5a2b';
+      ctx.fillRect(x - 8, y - 2, 16, 10);
+      ctx.fillStyle = '#c0392b';
+      ctx.beginPath();
+      ctx.moveTo(x - 11, y - 1);
+      ctx.lineTo(x, y - 11);
+      ctx.lineTo(x + 11, y - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffe8a3';
+      ctx.fillRect(x - 2, y + 2, 4, 6);
+      return;
+    }
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#495057';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(x - 11, y - 1);
-    ctx.lineTo(x, y - 11);
-    ctx.lineTo(x + 11, y - 1);
-    ctx.closePath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffe8a3';
-    ctx.fillRect(x - 2, y + 2, 4, 6);
+    ctx.stroke();
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(GEBAEUDE[typ].symbol, x, y + 1);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
   }
 
   zeichneEingang(p) {
@@ -423,11 +610,14 @@ export class Zeichner {
   /** Findet die Anlage unter einem Bildschirmpunkt. */
   treffer(state, sx, sy) {
     const nah = (p, q, r) => abstandZuStrecke({ x: sx, y: sy }, this.zuBild(p), this.zuBild(q)) <= r;
-    for (const hu of state.huetten) {
+    const proKnoten = new Map();
+    for (const hu of state.gebaeude) {
       const k = knotenById(state, hu.knoten);
       if (!k) continue;
+      const i = proKnoten.get(k.id) || 0;
+      proKnoten.set(k.id, i + 1);
       const p = this.zuBild(k);
-      if (Math.hypot(sx - (p.x + 12), sy - (p.y - 8)) < 14) return { art: 'huette', id: hu.id };
+      if (Math.hypot(sx - (p.x + 12 + i * 22), sy - (p.y - 10)) < 12) return { art: 'gebaeude', id: hu.id };
     }
     for (const l of state.lifte) {
       if (nah(knotenById(state, l.von), knotenById(state, l.nach), 8)) return { art: 'lift', id: l.id };

@@ -16,7 +16,7 @@ export function liste() {
 export function speichere(state) {
   localStorage.setItem(SPIEL(state.id), serialisiere(state));
   const eintrag = {
-    id: state.id, name: state.name, saison: state.saison, tag: state.tag, geld: state.geld,
+    id: state.id, name: state.name, modus: state.modus, saison: state.saison, tag: state.tag, geld: state.geld,
     mitte: state.mitte, groesse: state.groesse, zeit: Date.now(),
   };
   const rest = liste().filter((e) => e.id !== state.id);
