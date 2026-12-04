@@ -2,7 +2,7 @@
 // freie Kamera (Drehen, Kippen, Zoomen), Iso-Ansicht, Tageslicht, Nebel und Tilt-Shift.
 // Bietet dieselbe Schnittstelle wie der 2D-Zeichner, damit die Oberfläche beide nutzen kann.
 
-import { hoeheBei, neigungBei, SCHWIERIGKEITEN, abtasten } from './terrain.js';
+import { hoeheBei, neigungBei, SCHWIERIGKEITEN, abtasten, hoehenlinien } from './terrain.js';
 import { findeGipfel } from './gipfel.js';
 import { zeichneSymbol } from './symbole.js';
 import { LIFT_TYPEN, GEBAEUDE, knotenById } from './game.js';
@@ -192,13 +192,16 @@ export class Ansicht3D {
     this.linienNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.punkteNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.baumNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.konturNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
     this.schattenNetz = new Netz(gl, [['aPos', 3], ['aUv', 2]]);
     this.schatten = programm(gl, VS_SCHATTEN, FS_SCHATTEN);
     this.bildNetz = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bildNetz);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.effekte = new Effekte();
-    this.optionen = { tiltShift: false, tageslicht: true, wetter: true };
+    this.optionen = { tiltShift: false, tageslicht: true, wetter: true, hoehenlinien: true };
+    // 0 = flache Karte von oben, 1 = volles 3D; alles dazwischen ist möglich.
+    this.mischung = 1;
     this.kamera = { x: 0, z: 0, gier: 0.6, neigung: 0.6, abstand: 3000, ortho: false };
     this.flug = null;
     this.uhr = 0;
@@ -262,6 +265,7 @@ export class Ansicht3D {
     kante(rand((k) => [g - k * s, g, hp(n - 1 - k, n - 1)]), [0, 0.2, 1]);
     kante(rand((k) => [0, g - k * s, hp(0, n - 1 - k)]), [-1, 0.2, 0]);
     this.gelaendeNetz.setze(daten);
+    this.baueHoehenlinien(hoehen, n, s);
 
     // Bäume als kleine dunkle Tupfen
     const baeume = [];
@@ -290,6 +294,50 @@ export class Ansicht3D {
     this.gipfel = findeGipfel(gel);
   }
 
+  /** Höhenlinien auf dem Raster des Geländenetzes, damit sie genau auf der Oberfläche liegen. */
+  baueHoehenlinien(hoehen, n, zelle) {
+    const gel = this.gel;
+    const spanne = gel.max - gel.min;
+    const abstand = spanne > 1500 ? 50 : spanne > 600 ? 25 : 10;
+    const dickAlle = abstand === 10 ? 50 : abstand * 4;
+    this.konturAbstand = abstand;
+    const absolut = new Float32Array(hoehen.length);
+    for (let k = 0; k < hoehen.length; k++) absolut[k] = hoehen[k] + gel.min;
+    const linien = hoehenlinien({ n, zelle, hoehen: absolut, min: gel.min, max: gel.max }, abstand);
+    const daten = [];
+    const g = gel.groesse;
+    this.konturMarken = [];
+    for (const l of linien) {
+      const dick = Math.round(l.hoehe) % dickAlle === 0;
+      const f = dick ? [0.5, 0.56, 0.68] : [0.72, 0.76, 0.85];
+      const y = l.hoehe - gel.min + 1.5;
+      const st = l.strecken;
+      for (let i = 0; i < st.length; i += 4) daten.push(st[i] - g / 2, y, st[i + 1] - g / 2, ...f, 1, st[i + 2] - g / 2, y, st[i + 3] - g / 2, ...f, 1);
+      if (dick && st.length) {
+        // Einige Stellen für Höhenangaben merken
+        for (let i = 0; i < st.length; i += Math.max(4, Math.floor(st.length / 12 / 4) * 4)) this.konturMarken.push({ x: st[i], y: st[i + 1], h: l.hoehe });
+      }
+    }
+    this.konturNetz.setze(daten);
+  }
+
+  /** Höhenfaktor für den Übergang von der flachen Karte zum 3D-Gelände. */
+  get hoehenSkala() {
+    return Math.max(0.02, this.mischung ** 1.3);
+  }
+
+  /** Wirksame Kamerawinkel: Je flacher die Mischung, desto senkrechter und genordeter. */
+  winkel() {
+    const k = this.kamera;
+    const m = this.mischung;
+    const gier = Math.atan2(Math.sin(k.gier), Math.cos(k.gier));
+    return { neigung: 1.54 + (k.neigung - 1.54) * m, gier: gier * m };
+  }
+
+  setzeMischung(m) {
+    this.mischung = Math.max(0, Math.min(1, m));
+  }
+
   walddichte(x, y) {
     const h = hoeheBei(this.gel, x, y);
     return Math.max(0, Math.min(1, (BAUMGRENZE - h) / 300)) * 0.6 + 0.12;
@@ -314,12 +362,12 @@ export class Ansicht3D {
   }
 
   hoehe3d(x, y) {
-    return (hoeheBei(this.gel, x, y) - this.gel.min) * UEBERHOEHUNG;
+    return (hoeheBei(this.gel, x, y) - this.gel.min) * UEBERHOEHUNG * this.hoehenSkala;
   }
 
   zu3d(p, ueber = 0) {
     const g = this.gel.groesse;
-    return [p.x - g / 2, this.hoehe3d(p.x, p.y) + ueber, p.y - g / 2];
+    return [p.x - g / 2, ((hoeheBei(this.gel, p.x, p.y) - this.gel.min) * UEBERHOEHUNG + ueber) * this.hoehenSkala, p.y - g / 2];
   }
 
   // ----- Anlagen als Geometrie -----
@@ -424,7 +472,8 @@ export class Ansicht3D {
     const h = this.canvas.clientHeight || 1;
     const zielY = this.gel ? this.hoehe3d(k.x + this.gel.groesse / 2, k.z + this.gel.groesse / 2) : 0;
     const ziel = [k.x, zielY, k.z];
-    const richtung = [Math.cos(k.neigung) * Math.sin(k.gier), Math.sin(k.neigung), Math.cos(k.neigung) * Math.cos(k.gier)];
+    const wk = this.winkel();
+    const richtung = [Math.cos(wk.neigung) * Math.sin(wk.gier), Math.sin(wk.neigung), Math.cos(wk.neigung) * Math.cos(wk.gier)];
     const abstand = k.ortho ? this.gel.groesse * 3 : k.abstand;
     const auge = v3.add(ziel, v3.mul(richtung, abstand));
     const ansicht = blickAuf(auge, ziel, [0, 1, 0]);
@@ -441,7 +490,11 @@ export class Ansicht3D {
     const vorne = v3.norm(v3.sub(ziel, auge));
     const rechts = v3.norm(v3.cross(vorne, [0, 1, 0]));
     const oben = v3.cross(rechts, vorne);
-    return { auge, ziel, mvp: mal(proj, ansicht), vorne, rechts, oben, fov, aspekt, halbH, w, h };
+    // Höhen werden über die Matrix gestaucht, die Netze bleiben unverändert.
+    const hs = this.gel ? this.hoehenSkala : 1;
+    const stauchung = [1, 0, 0, 0, 0, hs, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const augeNetz = [auge[0], auge[1] / hs, auge[2]];
+    return { auge, augeNetz, ziel, mvp: mal(mal(proj, ansicht), stauchung), vorne, rechts, oben, fov, aspekt, halbH, w, h };
   }
 
   /** Projektion eines Weltpunkts (2D-Koordinaten) auf den Bildschirm. */
@@ -501,28 +554,44 @@ export class Ansicht3D {
     const k = this.kamera;
     const kd = this.kameraDaten();
     const pro = (k.ortho ? kd.halbH * 2 : k.abstand * 0.9) / kd.h;
-    const vor = v3.norm([kd.vorne[0], 0, kd.vorne[2]]);
     const rechts = v3.norm([kd.rechts[0], 0, kd.rechts[2]]);
     const g = this.gel.groesse;
-    k.x = Math.max(-g * 0.6, Math.min(g * 0.6, k.x - rechts[0] * dx * pro + vor[0] * dy * pro / Math.max(0.3, Math.sin(k.neigung))));
-    k.z = Math.max(-g * 0.6, Math.min(g * 0.6, k.z - rechts[2] * dx * pro + vor[2] * dy * pro / Math.max(0.3, Math.sin(k.neigung))));
+    // Senkrecht von oben ist "vorne" auf dem Bildschirm die Richtung "oben" der Kamera.
+    const vorBoden = Math.hypot(kd.vorne[0], kd.vorne[2]) > 0.2 ? v3.norm([kd.vorne[0], 0, kd.vorne[2]]) : v3.norm([kd.oben[0], 0, kd.oben[2]]);
+    const sinN = Math.max(0.3, Math.sin(this.winkel().neigung));
+    k.x = Math.max(-g * 0.6, Math.min(g * 0.6, k.x - rechts[0] * dx * pro + vorBoden[0] * dy * pro / sinN));
+    k.z = Math.max(-g * 0.6, Math.min(g * 0.6, k.z - rechts[2] * dx * pro + vorBoden[2] * dy * pro / sinN));
   }
 
   drehe(dGier, dNeigung = 0) {
     this.flug = null;
     this.kamera.gier += dGier;
-    this.kamera.neigung = Math.max(0.15, Math.min(1.45, this.kamera.neigung + dNeigung));
+    this.kamera.neigung = Math.max(0.15, Math.min(1.5, this.kamera.neigung + dNeigung));
   }
 
-  zoome(faktor) {
+  /** Zielzustand für einen Zoom, auf den Bildschirmpunkt (sx, sy) hin. */
+  zoomZiel(basis, faktor, sx, sy) {
+    const g = this.gel.groesse;
+    const abstand = Math.max(g * 0.04, Math.min(g * 3, basis.abstand / faktor));
+    const ziel = { abstand };
+    if (sx !== undefined && sy !== undefined) {
+      const w = this.zuWelt(sx, sy);
+      const t = 1 - abstand / basis.abstand;
+      const grenze = (v) => Math.max(-g * 0.6, Math.min(g * 0.6, v));
+      ziel.x = grenze(basis.x + (w.x - g / 2 - basis.x) * t);
+      ziel.z = grenze(basis.z + (w.y - g / 2 - basis.z) * t);
+    }
+    return ziel;
+  }
+
+  zoome(faktor, sx, sy) {
     this.flug = null;
-    const g = this.gel.groesse;
-    this.kamera.abstand = Math.max(g * 0.08, Math.min(g * 3, this.kamera.abstand / faktor));
+    Object.assign(this.kamera, this.zoomZiel(this.kamera, faktor, sx, sy));
   }
 
-  zoomeWeich(faktor) {
-    const g = this.gel.groesse;
-    this.fliege({ abstand: Math.max(g * 0.08, Math.min(g * 3, (this.flug?.nach.abstand ?? this.kamera.abstand) / faktor)) }, 0.25);
+  zoomeWeich(faktor, sx, sy) {
+    const basis = this.flug ? { ...this.kamera, ...this.flug.nach } : this.kamera;
+    this.fliege(this.zoomZiel(basis, faktor, sx, sy), 0.22);
   }
 
   fliegeZu(p, _skala, dauer = 0.7) {
@@ -625,7 +694,7 @@ export class Ansicht3D {
     const L = this.licht;
     gl.useProgram(L.p);
     gl.uniformMatrix4fv(L.uni.uMVP, false, kd.mvp);
-    gl.uniform3fv(L.uni.uAuge, kd.auge);
+    gl.uniform3fv(L.uni.uAuge, kd.augeNetz);
     gl.uniform3fv(L.uni.uLicht, licht);
     gl.uniform3fv(L.uni.uLichtFarbe, lichtFarbe);
     gl.uniform3fv(L.uni.uUmgebung, umgebung);
@@ -642,6 +711,7 @@ export class Ansicht3D {
     gl.uniformMatrix4fv(E.uni.uMVP, false, kd.mvp);
     gl.uniform1f(E.uni.uPunktSkala, this.kamera.ortho ? 1 : 900 * dpr);
     this.linienNetz.zeichne(E, gl.LINES);
+    if (this.optionen.hoehenlinien) this.konturNetz.zeichne(E, gl.LINES);
     this.baumNetz.zeichne(E, gl.POINTS);
 
     // Gäste und umlaufende Kabinen als Punkte
@@ -779,6 +849,29 @@ export class Ansicht3D {
 
     // Beschriftungen: Pillen mit rundem Symbol, Name und Höhe; überlappende werden weggelassen.
     const belegt = [];
+    // Höhenangaben an den dicken Höhenlinien, vor allem in der flachen Kartenansicht
+    if (this.optionen.hoehenlinien && this.konturMarken && this.mischung < 0.75) {
+      ctx.globalAlpha = Math.min(1, (0.75 - this.mischung) * 3);
+      ctx.font = '500 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const genutzt = [];
+      for (const km of this.konturMarken) {
+        const b = this.zuBild(km, 2);
+        if (b.hinten || b.x < 0 || b.y < 0 || b.x > w || b.y > h) continue;
+        if (genutzt.some((o) => Math.abs(o.x - b.x) < 70 && Math.abs(o.y - b.y) < 40)) continue;
+        genutzt.push(b);
+        const text = `${km.h}`;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.strokeText(text, b.x, b.y);
+        ctx.fillStyle = '#6f7891';
+        ctx.fillText(text, b.x, b.y);
+      }
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'start';
+      ctx.textBaseline = 'alphabetic';
+    }
     const TINTE = '#1c2436';
     const schatten = () => {
       ctx.shadowColor = 'rgba(28,36,54,0.18)';

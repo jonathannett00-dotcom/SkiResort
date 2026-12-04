@@ -390,7 +390,7 @@ export class Zeichner {
       } else if (v.art === 'piste' && v.punkte?.length) {
         const farbe = v.fehler ? '#c4453f' : SCHWIERIGKEITEN[v.schwierigkeit].farbe;
         this.zeichnePiste(v.punkte, farbe, false, true);
-        for (const q of v.punkte) {
+        for (const q of v.zeichnet ? [] : v.punkte) {
           const p = this.zuBild(q);
           ctx.fillStyle = '#fff';
           ctx.strokeStyle = farbe;

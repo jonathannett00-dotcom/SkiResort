@@ -8,7 +8,7 @@ import {
   parkplaetze, PISTE_PFLEGE_PRO_METER, parkplatzVoll,
 } from './game.js';
 import { starteTag, schritt, beendeTag, aktualisiereNetz, uhrzeit, anzahlAufDemBerg } from './sim.js';
-import { SCHWIERIGKEITEN } from './terrain.js';
+import { SCHWIERIGKEITEN, glaetteStrich } from './terrain.js';
 import { ladeGelaende, QUELLE } from './kacheln.js';
 import { Auswahl, VORSCHLAEGE } from './auswahl.js';
 import { Zeichner } from './render.js';
@@ -55,7 +55,7 @@ function zeigeDialog(id, html) {
 // ---------- Einstellungen ----------
 
 const OPTIONEN_KEY = 'skiresort:optionen';
-const optionen = { tiltShift: true, tageslicht: true, wetter: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
+const optionen = { tiltShift: true, tageslicht: true, wetter: true, hoehenlinien: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
 
 function speichereOptionen() {
   localStorage.setItem(OPTIONEN_KEY, JSON.stringify(optionen));
@@ -307,9 +307,8 @@ function wechsleAnsicht(dreiD) {
   $('karte3d').hidden = !dreiD;
   $('karte3d-overlay').hidden = !dreiD;
   $('kamera-knoepfe').hidden = !dreiD;
-  $('ansicht-knopf').dataset.symbol = dreiD ? 'karte' : 'iso';
-  $('ansicht-knopf').dataset.tip = dreiD ? 'Zur Karte (2D)' : 'Zur 3D-Ansicht';
-  fuelleSymbole($('steuerung'));
+  $('ansicht-regler-box').hidden = !dreiD;
+  if (dreiD) ansicht3d.setzeMischung(Number($('ansicht-regler').value) / 100);
   localStorage.setItem('skiresort:ansicht', dreiD ? '3d' : '2d');
   if (spiel) {
     requestAnimationFrame(() => {
@@ -318,9 +317,12 @@ function wechsleAnsicht(dreiD) {
   }
 }
 
-$('ansicht-knopf').addEventListener('click', () => {
-  klang.klick();
-  wechsleAnsicht(ansicht !== ansicht3d);
+// Regler: stufenlos von der flachen Karte (links) bis zum vollen 3D-Gelände (rechts)
+const MISCHUNG_KEY = 'skiresort:mischung';
+$('ansicht-regler').value = localStorage.getItem(MISCHUNG_KEY) ?? 100;
+$('ansicht-regler').addEventListener('input', () => {
+  if (ansicht3d) ansicht3d.setzeMischung(Number($('ansicht-regler').value) / 100);
+  localStorage.setItem(MISCHUNG_KEY, $('ansicht-regler').value);
 });
 
 $('kamera-knoepfe').addEventListener('click', (e) => {
@@ -365,7 +367,7 @@ async function starteSpiel(state, neu) {
   };
   zeige('spiel');
   zeichner.setzeGelaende(gel);
-  wechsleAnsicht(localStorage.getItem('skiresort:ansicht') !== '2d');
+  wechsleAnsicht(true);
   if (ansicht === ansicht3d) ansicht3d.setzeGelaende(gel);
   $('spiel-name').textContent = state.name;
   $('preis').value = state.preis;
@@ -518,14 +520,38 @@ karte.addEventListener('pointerdown', (e) => {
   for (const a of document.querySelectorAll('.ausklapp')) a.hidden = true;
   karte.setPointerCapture(e.pointerId);
   const p = lokal(e);
-  zeiger.set(e.pointerId, { ...p, start: p, drehen: e.button === 2 || e.altKey || e.ctrlKey });
+  zeiger.set(e.pointerId, { ...p, start: p, drehen: e.button === 2 || e.altKey || e.ctrlKey, schieben: e.button === 1 });
   zieht = false;
+  // Pistenwerkzeug: mit einem Finger bzw. der linken Maustaste wird gezeichnet.
+  if (spiel?.werkzeug === 'piste' && e.button === 0 && zeiger.size === 1 && !e.altKey && !e.ctrlKey) {
+    const w = ansicht.zuWelt(p.x, p.y);
+    spiel.strich = { id: e.pointerId, roh: [w], letzter: p };
+    spiel.punkte = [w];
+    berechneVorschau();
+  } else if (spiel?.strich) {
+    // Zweiter Finger: Zeichnen abbrechen, stattdessen zoomen und verschieben
+    spiel.strich = null;
+    spiel.punkte = [];
+    berechneVorschau();
+  }
 });
 
 karte.addEventListener('pointermove', (e) => {
   if (!spiel) return;
   const p = lokal(e);
   const alt = zeiger.get(e.pointerId);
+  if (alt && spiel.strich && spiel.strich.id === e.pointerId) {
+    zeiger.set(e.pointerId, { ...alt, x: p.x, y: p.y });
+    zieht = true;
+    const st = spiel.strich;
+    if (Math.hypot(p.x - st.letzter.x, p.y - st.letzter.y) >= 4) {
+      st.letzter = p;
+      st.roh.push(ansicht.zuWelt(p.x, p.y));
+      spiel.punkte = glaetteStrich(st.roh, 4);
+      berechneVorschau();
+    }
+    return;
+  }
   if (alt) {
     if (zeiger.size === 2) {
       const [a, b] = [...zeiger.values()];
@@ -534,6 +560,8 @@ karte.addEventListener('pointermove', (e) => {
       const [a2, b2] = [...zeiger.values()];
       const nachher = Math.hypot(a2.x - b2.x, a2.y - b2.y);
       if (vorher > 0) ansicht.zoome(nachher / vorher, (a2.x + b2.x) / 2, (a2.y + b2.y) / 2);
+      // Mittelpunkt der zwei Finger verschiebt die Karte
+      ansicht.verschiebe(((a2.x + b2.x) - (a.x + b.x)) / 2, ((a2.y + b2.y) - (a.y + b.y)) / 2);
       if (ansicht === ansicht3d) {
         // Zwei Finger drehen die Kamera
         const w1 = Math.atan2(b.y - a.y, b.x - a.x);
@@ -557,6 +585,15 @@ karte.addEventListener('pointermove', (e) => {
 function pointerEnde(e) {
   const war = zeiger.get(e.pointerId);
   zeiger.delete(e.pointerId);
+  if (spiel?.strich && spiel.strich.id === e.pointerId) {
+    const roh = spiel.strich.roh;
+    spiel.strich = null;
+    spiel.punkte = roh.length >= 3 ? glaetteStrich(roh, 6) : [];
+    if (spiel.punkte.length >= 2) klang.punkt();
+    berechneVorschau();
+    zeigeInfo();
+    return;
+  }
   if (!spiel || !war || zieht || zeiger.size > 0) return;
   const p = lokal(e);
   klick(ansicht.zuWelt(p.x, p.y), p);
@@ -574,7 +611,10 @@ karte.addEventListener(
   (e) => {
     e.preventDefault();
     const p = lokal(e);
-    ansicht.zoomeWeich(e.deltaY < 0 ? 1.25 : 1 / 1.25, p.x, p.y);
+    // Gleichmäßig und fein: Trackpads liefern viele kleine Schritte, Mausräder wenige große.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    const faktor = Math.exp(Math.max(-0.25, Math.min(0.25, -dy * 0.0011)));
+    ansicht.zoomeWeich(faktor, p.x, p.y);
   },
   { passive: false },
 );
@@ -635,12 +675,11 @@ function klick(p, bild) {
     nachBau(`${r.gebaeude.name} eröffnet.`);
     return;
   }
+  if (w === 'piste') return; // Pisten werden gezeichnet, nicht getippt
   klang.punkt();
   if (istLiftWerkzeug(w)) {
     if (spiel.punkte.length < 2) spiel.punkte.push(p);
     else spiel.punkte[1] = p;
-  } else if (w === 'piste') {
-    spiel.punkte.push(p);
   }
   berechneVorschau();
   zeigeInfo();
@@ -650,14 +689,15 @@ function berechneVorschau() {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
   const pts = [...spiel.punkte];
-  const mitZeiger = spiel.zeiger && ((istLiftWerkzeug(w) && pts.length === 1) || (w === 'piste' && pts.length >= 1));
+  const mitZeiger = spiel.zeiger && istLiftWerkzeug(w) && pts.length === 1;
   if (mitZeiger) pts.push(spiel.zeiger);
   spiel.einrasten = null;
-  if (spiel.zeiger && w !== 'ansehen' && w !== 'abriss') {
+  if (spiel.zeiger && w !== 'ansehen' && w !== 'abriss' && !(w === 'piste' && spiel.strich)) {
     const s = einrasten(state, spiel.zeiger);
     if (s.knoten !== null) spiel.einrasten = s;
   }
   if (istLiftWerkzeug(w) && pts.length === 2) spiel.vorschau = { art: 'lift', ...liftVorschau(state, gel, w, pts[0], pts[1]) };
+  else if (w === 'piste' && spiel.strich && pts.length >= 2) spiel.vorschau = { art: 'piste', punkte: pts, schwierigkeit: 'blau', fehler: null, zeichnet: true };
   else if (w === 'piste' && pts.length >= 2) spiel.vorschau = { art: 'piste', ...pistenVorschau(state, gel, pts) };
   else if (w === 'piste' && pts.length === 1) spiel.vorschau = { art: 'piste', punkte: pts, schwierigkeit: 'blau', fehler: null };
   else spiel.vorschau = null;
@@ -818,7 +858,7 @@ function naechsteFeier() {
 const TUTORIAL = [
   { ereignis: 'eingang', text: 'Setze den Eingang ins Tal. Hier kommen deine Gäste an.', ziel: '#werkzeuge [data-werkzeug="eingang"]' },
   { ereignis: 'lift', text: 'Baue einen Lift: erst die Talstation am Eingang, dann die Bergstation antippen.', ziel: '[data-gruppe="lift"]' },
-  { ereignis: 'piste', text: 'Zeichne eine Piste von der Bergstation zurück zum Eingang.', ziel: '#werkzeuge [data-werkzeug="piste"]' },
+  { ereignis: 'piste', text: 'Ziehe eine Piste von der Bergstation hinunter zum Eingang.', ziel: '#werkzeuge [data-werkzeug="piste"]' },
   { ereignis: 'tempo', text: 'Starte den Tag. Die ersten Gäste kommen.', ziel: '[data-tempo="1"]' },
   { ereignis: 'auswahl', text: 'Tippe deinen Lift an, um Schlange und Aufrüstung zu sehen.', ziel: '#werkzeuge [data-werkzeug="ansehen"]' },
 ];
@@ -889,7 +929,7 @@ function zeigeInfo() {
     }
   } else if (w === 'piste') {
     html += '<h3>Piste</h3>';
-    if (spiel.punkte.length < 2) html += `<p class="hinweis">${spiel.punkte.length ? 'Weitere Punkte hangabwärts setzen.' : 'Oben an einer Station beginnen.'}</p>`;
+    if (spiel.punkte.length < 2) html += '<p class="hinweis">An einer Station ansetzen und die Piste hangabwärts ziehen.</p>';
     if (spiel.punkte.length >= 2) {
       const v = pistenVorschau(state, spiel.gel, spiel.punkte);
       html += `<p class="untertitel"><span class="punkt" style="background:${SCHWIERIGKEITEN[v.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[v.schwierigkeit].name}</p>
@@ -898,8 +938,8 @@ function zeigeInfo() {
         ${v.fehler ? `<p class="fehler">${esc(v.fehler)}</p>` : ''}`;
     }
     if (spiel.punkte.length) {
-      html += `<div class="zeile"><button data-aktion="punkt-zurueck">Zurück</button>
-        ${spiel.punkte.length >= 2 ? '<button data-aktion="bauen" class="primaer">Bauen</button>' : '<button data-aktion="abbrechen">Abbrechen</button>'}</div>`;
+      html += `<div class="zeile"><button data-aktion="abbrechen">Verwerfen</button>
+        ${spiel.punkte.length >= 2 ? '<button data-aktion="bauen" class="primaer">Bauen</button>' : ''}</div>`;
     }
   } else if (spiel.auswahl) {
     html += auswahlInfo();
@@ -1164,9 +1204,10 @@ $('menue').addEventListener('click', () => {
   $('opt-tilt').checked = optionen.tiltShift;
   $('opt-licht').checked = optionen.tageslicht;
   $('opt-wetter').checked = optionen.wetter;
+  $('opt-linien').checked = optionen.hoehenlinien;
   zeigeDialog('menue-dialog');
 });
-for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter']]) {
+for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien']]) {
   $(id).addEventListener('change', () => {
     optionen[key] = $(id).checked;
     zeichner.optionen[key] = optionen[key];

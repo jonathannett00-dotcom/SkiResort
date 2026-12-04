@@ -128,7 +128,9 @@
         <button data-tempo="16" data-tip="Sehr schnell" data-symbol="sehrSchnell"></button>
       </span>
       <span class="strich"></span>
-      <button id="ansicht-knopf" data-tip="2D / 3D" data-symbol="karte"></button>
+      <label class="regler" id="ansicht-regler-box" data-tip="Stufenlos von der Karte bis 3D">
+        <i data-symbol="karte"></i><input type="range" id="ansicht-regler" min="0" max="100" value="100" aria-label="Karte bis 3D"><i data-symbol="berg"></i>
+      </label>
       <span class="kamera-knoepfe" id="kamera-knoepfe" hidden>
         <button data-kamera="links" data-tip="Nach links drehen" data-symbol="drehenLinks"></button>
         <button data-kamera="rechts" data-tip="Nach rechts drehen" data-symbol="drehenRechts"></button>
@@ -175,6 +177,7 @@
       <label><span>Miniatur-Look</span><input type="checkbox" id="opt-tilt" class="kippschalter"></label>
       <label><span>Tageslicht</span><input type="checkbox" id="opt-licht" class="kippschalter"></label>
       <label><span>Wetter</span><input type="checkbox" id="opt-wetter" class="kippschalter"></label>
+      <label><span>Höhenlinien</span><input type="checkbox" id="opt-linien" class="kippschalter"></label>
     </div>
     <div class="menue-liste">
       <button id="bank-knopf"><i data-symbol="bank"></i>Bank</button>
@@ -189,11 +192,11 @@
     <ol class="anleitung">
       <li><b>Eingang</b> ins Tal setzen. Hier kommen die Gäste an.</li>
       <li><b>Lift</b> bauen: Tal- und Bergstation antippen.</li>
-      <li><b>Piste</b> von oben nach unten zeichnen. Die Farbe folgt dem echten Gefälle.</li>
+      <li><b>Piste</b> mit Finger oder Maus von oben nach unten ziehen. Die Farbe folgt dem echten Gefälle.</li>
       <li><b>Gebäude</b> bringen Einnahmen, ein Parkhaus mehr Gäste.</li>
       <li><b>Lifte aufrüsten</b>, wenn die Schlangen lang werden.</li>
     </ol>
-    <p class="leise klein">Ziehen verschiebt, Mausrad oder zwei Finger zoomen, rechte Maustaste dreht. Leertaste pausiert.</p>
+    <p class="leise klein">Ziehen verschiebt, beim Pistenzeichnen mit zwei Fingern oder der mittleren Maustaste. Mausrad oder zwei Finger zoomen, rechte Maustaste dreht. Der Regler unten wechselt stufenlos zwischen Karte und 3D. Leertaste pausiert.</p>
     <button class="gross primaer" data-schliessen>Los geht's</button>
   </dialog>
 

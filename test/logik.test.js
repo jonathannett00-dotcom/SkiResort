@@ -296,3 +296,16 @@ test('Szenario-Sterne und Erfolge', async () => {
   assert.ok(neu.includes('erste-piste') && neu.includes('erster-lift'));
   assert.equal(pruefeErfolge(s).length, 0);
 });
+
+test('Freihand-Strich wird geglättet und vereinfacht', async () => {
+  const { glaetteStrich } = await import('../public/js/terrain.js');
+  // Eine zittrige Gerade mit einem Knick
+  const roh = [];
+  for (let i = 0; i <= 100; i++) roh.push({ x: i * 5, y: (i % 2 ? 1.5 : -1.5) });
+  for (let i = 1; i <= 100; i++) roh.push({ x: 500, y: i * 5 + (i % 2 ? 1.5 : -1.5) });
+  const p = glaetteStrich(roh, 6);
+  assert.ok(p.length >= 3 && p.length <= 6, `Punkte: ${p.length}`);
+  assert.deepEqual(p[0], { x: 0, y: -1.5 });
+  assert.ok(Math.hypot(p.at(-1).x - 500, p.at(-1).y - 500) < 3);
+  assert.ok(p.some((q) => Math.hypot(q.x - 500, q.y) < 10), 'Knick bleibt erhalten');
+});

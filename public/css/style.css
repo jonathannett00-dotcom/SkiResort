@@ -190,6 +190,11 @@ button.rund { width: 38px; height: 38px; padding: 0; border-radius: 50%; }
 .tempo, .kamera-knoepfe { display: inline-flex; gap: 0.1em; }
 .tempo button.an, .kamera-knoepfe button.an, .tempo button.an:hover:not(:disabled) { background: var(--tinte); color: #fff; }
 
+/* Regler Karte – 3D */
+.regler { display: inline-flex; align-items: center; gap: 0.45em; padding: 0 0.6em; color: var(--grau); cursor: pointer; }
+.regler .sym { width: 17px; height: 17px; }
+.regler input { width: 120px; margin: 0; accent-color: var(--tinte); }
+
 /* Hinweis-Pille */
 .ticker { left: 50%; bottom: 74px; transform: translateX(-50%); padding: 0.5em 1.1em; border-radius: 999px; font-size: 0.82rem; color: var(--tinte-weich); max-width: min(520px, 84vw); text-align: center; animation: einblenden 0.4s ease-out; }
 
@@ -314,6 +319,8 @@ summary::after { content: ' ›'; }
   .hud-rechts .wert { padding: 0 0.5em; font-size: 0.82rem; }
   .steuerung { top: 114px; bottom: auto; }
   .steuerung button { width: 34px; height: 34px; }
+  .regler input { width: 80px; }
+  .regler { padding: 0 0.3em; }
   .ticker { top: 164px; bottom: auto; font-size: 0.78rem; width: max-content; }
   .tutorial { top: 164px; }
   .werkzeuge { top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); flex-direction: row; z-index: 7 !important; }

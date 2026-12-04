@@ -98,7 +98,8 @@ export class Auswahl {
         const r = c.getBoundingClientRect();
         const dx = e.clientX - r.left - r.width / 2;
         const dy = e.clientY - r.top - r.height / 2;
-        const neu = Math.max(2, Math.min(14, this.zoom - Math.sign(e.deltaY) * 0.35));
+        const rad = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+        const neu = Math.max(2, Math.min(14, this.zoom - Math.max(-0.35, Math.min(0.35, rad * 0.0016))));
         const f = 1 - 2 ** (this.zoom - neu);
         this.verschiebe(-dx * f, -dy * f, false);
         this.setze(this.lon, this.lat, neu);

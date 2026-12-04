@@ -187,3 +187,43 @@ const KANTEN = {
   1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 5: [[3, 0], [2, 1]], 6: [[0, 2]], 7: [[3, 0]],
   8: [[3, 0]], 9: [[0, 2]], 10: [[0, 1], [3, 2]], 11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]],
 };
+
+/**
+ * Glättet eine frei gezeichnete Linie: gleitender Mittelwert gegen Zittern,
+ * dann Douglas-Peucker, damit nur die wichtigen Knickpunkte bleiben.
+ */
+export function glaetteStrich(punkte, toleranz = 6) {
+  if (punkte.length < 3) return punkte.map((p) => ({ x: p.x, y: p.y }));
+  const glatt = punkte.map((p, i) => {
+    if (i === 0 || i === punkte.length - 1) return { x: p.x, y: p.y };
+    const a = punkte[i - 1];
+    const b = punkte[i + 1];
+    return { x: (a.x + 2 * p.x + b.x) / 4, y: (a.y + 2 * p.y + b.y) / 4 };
+  });
+  const behalten = new Uint8Array(glatt.length);
+  behalten[0] = 1;
+  behalten[glatt.length - 1] = 1;
+  const stapel = [[0, glatt.length - 1]];
+  while (stapel.length) {
+    const [a, b] = stapel.pop();
+    const pa = glatt[a];
+    const pb = glatt[b];
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const l = Math.hypot(dx, dy) || 1;
+    let max = -1;
+    let idx = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((glatt[i].x - pa.x) * dy - (glatt[i].y - pa.y) * dx) / l;
+      if (d > max) {
+        max = d;
+        idx = i;
+      }
+    }
+    if (max > toleranz) {
+      behalten[idx] = 1;
+      stapel.push([a, idx], [idx, b]);
+    }
+  }
+  return glatt.filter((_, i) => behalten[i]);
+}
