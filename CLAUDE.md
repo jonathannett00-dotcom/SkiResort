@@ -11,7 +11,10 @@ SkiResort: Skigebiet-Aufbauspiel im Browser auf echtem Gelände (Höhendaten aus
   - `game.js`: Spielzustand, Bauregeln, Kosten, Nachfrage
   - `sim.js`: Tagessimulation der Gäste (Warteschlangen, Wegewahl, Zufriedenheit, Tagesbericht)
   - `rng.js`: reproduzierbarer Zufall; der Zustand liegt im Spielstand
-- Browser-Teile: `kacheln.js` (Laden und Dekodieren der Kacheln, Relief), `auswahl.js` (Gebietswahl), `render.js` (Canvas), `main.js` (Oberfläche), `speicher.js` (localStorage).
+  - `ziele.js`: Szenarien (Sterne) und Erfolge
+- Browser-Teile: `kacheln.js` (Laden und Dekodieren der Kacheln, Relief), `auswahl.js` (Gebietswahl), `render.js` (2D-Canvas), `ansicht3d.js` (3D in reinem WebGL), `effekte.js` (Partikel, Easing, Tageslicht, Tilt-Shift), `ton.js` (Web Audio), `main.js` (Oberfläche), `speicher.js` (localStorage).
+- 2D- und 3D-Ansicht haben dieselbe Schnittstelle (`zuWelt`, `zuBild`, `treffer`, `verschiebe`, `zoome`, `zoomeWeich`, `fliegeZu`, `animiere`, `zeichne`, `effekte`, `optionen`); `main.js` arbeitet nur mit der aktiven `ansicht`.
+- Spielstände haben eine Version; ältere werden in `migriere()` (`game.js`) angehoben.
 - Einnahmen eines Tages werden erst am Abend gebucht (`beendeTag`), damit ein Spielstand mitten am Tag keine doppelten Einnahmen erzeugt.
 - Nach jedem Bau oder Abriss während des Tages `aktualisiereNetz(state, tag)` aufrufen.
 

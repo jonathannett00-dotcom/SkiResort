@@ -226,3 +226,15 @@ dialog[open]::backdrop { animation: einblenden 0.3s ease-out; }
 .erfolg { border: 1px solid var(--rand); border-radius: 10px; padding: 0.45em 0.6em; font-size: 0.85rem; display: flex; flex-direction: column; opacity: 0.55; }
 .erfolg.da { opacity: 1; border-color: #ffd43b; background: #fff9db; }
 .schalter { display: flex; flex-direction: column; gap: 0.4em; margin-bottom: 0.8em; }
+
+/* ---------- 3D-Ansicht ---------- */
+#karte3d, #karte3d-overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#karte3d-overlay { pointer-events: none; }
+.karten-rahmen { touch-action: none; }
+.kamera-knoepfe {
+  position: absolute; right: 12px; bottom: 12px; z-index: 3; display: flex; gap: 0.3em;
+  background: rgba(255, 255, 255, 0.85); padding: 0.3em; border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+.kamera-knoepfe button { min-width: 40px; font-weight: 700; }
+.kamera-knoepfe button.an { background: var(--akzent); color: #fff; }
+@media (max-width: 820px) { .kamera-knoepfe { bottom: 46px; } }

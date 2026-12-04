@@ -4,14 +4,23 @@ Baue dein eigenes Skigebiet auf **echtem Gelände**, an jedem Ort der Welt. Komp
 
 ## So funktioniert es
 
-1. **Gebiet wählen:** Auf der Reliefkarte einen Ort suchen, einen Vorschlag antippen (Arlberg, Zermatt, Feldberg …) oder Koordinaten eingeben. Das Quadrat (2 bis 8 km) wird dein Skigebiet.
-2. **Gelände vermessen:** Die Höhen kommen aus freien Höhendaten. Daraus entstehen Höhenlinien, Hangneigung, Wald unterhalb der Baumgrenze und Felsen.
+1. **Spielmodus wählen:**
+   - **Karriere:** klein anfangen, mit mehr Gästen steigen die Stufen und neue Anlagen werden freigeschaltet.
+   - **Sandkasten:** unbegrenztes Geld, alles frei.
+   - **Szenarien:** Aufgaben an echten Bergen mit Zeitlimit und bis zu drei Sternen.
+2. **Gebiet wählen:** Auf der Reliefkarte einen Ort suchen, einen Vorschlag antippen oder Koordinaten eingeben. Das Quadrat (2 bis 8 km) wird dein Skigebiet.
 3. **Bauen:**
-   - 🅿️ **Eingang** mit Parkplatz im Tal: Hier kommen die Gäste an.
-   - **Lifte:** Schlepplift, 4er-Sessellift und Kabinenbahn mit eigenen Kosten, Kapazitäten, Geschwindigkeiten und Grenzen für Länge und Steigung.
-   - **Pisten** zeichnest du Punkt für Punkt. Die Schwierigkeit ergibt sich aus dem echten Gefälle: blau bis 25 %, rot bis 40 %, schwarz darüber, über 80 % wird es zu steil.
-   - **Hütten** an Stationen bringen Einnahmen und gute Laune.
-4. **Saison spielen:** Jeder Tag läuft als Simulation. Gäste (Anfänger, Fortgeschrittene, Profis) kommen je nach Angebot, Preis, Wetter, Wochentag und Ruf, stehen an den Liften an, fahren passende Pisten und kehren ein. Am Abend gibt es einen Tagesbericht mit Einnahmen, Kosten, Zufriedenheit und Tipps.
+   - 🅿️ **Eingang** im Tal, dazu **Parkhaus** für mehr Gäste.
+   - **Lifte:** Schlepplift, Sessellift, Kabinenbahn, jeweils aufrüstbar.
+   - **Pisten** Punkt für Punkt. Die Schwierigkeit folgt dem echten Gefälle: blau bis 25 %, rot bis 40 %, schwarz darüber.
+   - **Gebäude:** Hütte, Skiverleih, Skischule.
+4. **Saison spielen:** Gäste mit drei Könnensstufen stehen an, fahren passende Pisten, kehren ein und fahren abends über den kürzesten Weg zum Parkplatz. Tagesbericht mit Einnahmen, Kosten, Zufriedenheit und Tipps.
+5. **Wirtschaft:** Ticketpreis, Betriebskosten, Kredit mit Zinsen, Ertrag während der Abwesenheit.
+6. **Ziele:** Erfolge, Stufen, Szenario-Sterne.
+
+**Ansichten:** 2D-Pistenkarte mit Reliefschattierung und Höhenlinien oder 3D-Ansicht in Low-Poly mit freier Kamera, Iso-Ansicht und Tilt-Shift. Gebaut werden kann in beiden.
+
+**Spielgefühl:** Tag-Nacht-Licht, Schneefall und Sturm, Kamera mit Easing, Aufploppen neuer Anlagen, Staubwolken, Konfetti, fliegende Geldbeträge, umlaufende Kabinen, Töne (Web Audio), Tooltips, Tutorial, Bottom Sheet auf dem Handy.
 
 Spielstände liegen im Browser (`localStorage`).
 

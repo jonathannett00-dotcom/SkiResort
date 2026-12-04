@@ -96,6 +96,7 @@
         <button id="ziele-knopf" class="klein" data-tip="Ziele und Erfolge">🏆</button>
         <button id="bank-knopf" class="klein" data-tip="Bank: Kredit aufnehmen oder tilgen">🏦</button>
         <button id="einpassen" class="klein" data-tip="Ganzes Gebiet zeigen">🎯</button>
+        <button id="ansicht-knopf" class="klein" data-tip="Zwischen Karte (2D) und 3D-Ansicht wechseln">3D</button>
       </span>
       <span class="tempo">
         <button data-tempo="0" data-tip="Pause (Leertaste)">⏸</button>
@@ -119,6 +120,15 @@
     </nav>
     <div class="karten-rahmen">
       <canvas id="karte"></canvas>
+      <canvas id="karte3d" hidden></canvas>
+      <canvas id="karte3d-overlay" hidden></canvas>
+      <div class="kamera-knoepfe" id="kamera-knoepfe" hidden>
+        <button data-kamera="links" data-tip="Nach links drehen">⟲</button>
+        <button data-kamera="rechts" data-tip="Nach rechts drehen">⟳</button>
+        <button data-kamera="hoch" data-tip="Steiler von oben">⤒</button>
+        <button data-kamera="flach" data-tip="Flacher, mehr Panorama">⤓</button>
+        <button data-kamera="iso" data-tip="Isometrische Ansicht an/aus">ISO</button>
+      </div>
       <div id="tutorial" class="tutorial" hidden>
         <p id="tutorial-text"></p>
         <div class="zeile"><span id="tutorial-schritt" class="leise"></span>

@@ -1,0 +1,816 @@
+// 3D-Ansicht in reinem WebGL: Low-Poly-Gelände, Pisten, Lifte, Gebäude, Gäste,
+// freie Kamera (Drehen, Kippen, Zoomen), Iso-Ansicht, Tageslicht, Nebel und Tilt-Shift.
+// Bietet dieselbe Schnittstelle wie der 2D-Zeichner, damit die Oberfläche beide nutzen kann.
+
+import { hoeheBei, SCHWIERIGKEITEN, abtasten } from './terrain.js';
+import { LIFT_TYPEN, GEBAEUDE, knotenById } from './game.js';
+import { gastPosition, TAG_DAUER } from './sim.js';
+import { Effekte, easing } from './effekte.js';
+import { BAUMGRENZE } from './render.js';
+
+// ---------- kleine Vektor- und Matrixhilfen ----------
+const v3 = {
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  },
+};
+
+function perspektive(fov, aspekt, nah, fern) {
+  const f = 1 / Math.tan(fov / 2);
+  const nf = 1 / (nah - fern);
+  return [f / aspekt, 0, 0, 0, 0, f, 0, 0, 0, 0, (fern + nah) * nf, -1, 0, 0, 2 * fern * nah * nf, 0];
+}
+
+function ortho(l, r, u, o, nah, fern) {
+  return [2 / (r - l), 0, 0, 0, 0, 2 / (o - u), 0, 0, 0, 0, -2 / (fern - nah), 0,
+    -(r + l) / (r - l), -(o + u) / (o - u), -(fern + nah) / (fern - nah), 1];
+}
+
+function blickAuf(auge, ziel, oben) {
+  const z = v3.norm(v3.sub(auge, ziel));
+  const x = v3.norm(v3.cross(oben, z));
+  const y = v3.cross(z, x);
+  return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -v3.dot(x, auge), -v3.dot(y, auge), -v3.dot(z, auge), 1];
+}
+
+function mal(a, b) {
+  const o = new Array(16).fill(0);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k];
+  return o;
+}
+
+function hexZuRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+// ---------- Shader ----------
+const VS_LICHT = `
+attribute vec3 aPos; attribute vec3 aNormale; attribute vec3 aFarbe;
+uniform mat4 uMVP; uniform vec3 uAuge;
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand;
+void main() {
+  gl_Position = uMVP * vec4(aPos, 1.0);
+  vFarbe = aFarbe; vNormale = aNormale; vAbstand = length(aPos - uAuge);
+}`;
+const FS_LICHT = `
+precision mediump float;
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand;
+uniform vec3 uLicht; uniform vec3 uLichtFarbe; uniform vec3 uUmgebung; uniform vec3 uNebel; uniform float uNebelDichte;
+void main() {
+  float d = max(dot(normalize(vNormale), uLicht), 0.0);
+  vec3 farbe = vFarbe * (uUmgebung + uLichtFarbe * d);
+  float nebel = 1.0 - exp(-pow(vAbstand * uNebelDichte, 2.0));
+  gl_FragColor = vec4(mix(farbe, uNebel, clamp(nebel, 0.0, 0.85)), 1.0);
+}`;
+const VS_EINFACH = `
+attribute vec3 aPos; attribute vec3 aFarbe; attribute float aGroesse;
+uniform mat4 uMVP; uniform float uPunktSkala;
+varying vec3 vFarbe;
+void main() {
+  gl_Position = uMVP * vec4(aPos, 1.0);
+  gl_PointSize = max(2.0, aGroesse * uPunktSkala / gl_Position.w);
+  vFarbe = aFarbe;
+}`;
+const FS_EINFACH = `
+precision mediump float; varying vec3 vFarbe;
+void main() { gl_FragColor = vec4(vFarbe, 1.0); }`;
+const VS_BILD = `
+attribute vec2 aPos; varying vec2 vUv;
+void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+const FS_TILT = `
+precision mediump float;
+varying vec2 vUv; uniform sampler2D uBild; uniform vec2 uPixel; uniform float uStaerke;
+void main() {
+  float unschaerfe = smoothstep(0.18, 0.5, abs(vUv.y - 0.5)) * uStaerke;
+  vec4 summe = vec4(0.0); float gewicht = 0.0;
+  for (int i = -4; i <= 4; i++) {
+    for (int j = -4; j <= 4; j++) {
+      vec2 o = vec2(float(i), float(j));
+      float w = exp(-dot(o, o) / 10.0);
+      summe += texture2D(uBild, vUv + o * uPixel * unschaerfe) * w;
+      gewicht += w;
+    }
+  }
+  vec4 farbe = summe / gewicht;
+  // Etwas mehr Sättigung: Miniatur-Look
+  float grau = dot(farbe.rgb, vec3(0.299, 0.587, 0.114));
+  gl_FragColor = vec4(mix(vec3(grau), farbe.rgb, 1.0 + 0.25 * uStaerke), 1.0);
+}`;
+
+function programm(gl, vs, fs) {
+  const p = gl.createProgram();
+  for (const [typ, quelle] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(typ);
+    gl.shaderSource(s, quelle);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const ort = (n) => gl.getAttribLocation(p, n);
+  const uni = {};
+  const anzahl = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < anzahl; i++) {
+    const info = gl.getActiveUniform(p, i);
+    uni[info.name] = gl.getUniformLocation(p, info.name);
+  }
+  return { p, ort, uni };
+}
+
+/** Puffer mit verschachtelten Attributen. */
+class Netz {
+  constructor(gl, layout) {
+    this.gl = gl;
+    this.layout = layout; // [['aPos', 3], ...]
+    this.puffer = gl.createBuffer();
+    this.anzahl = 0;
+    this.schritt = layout.reduce((s, [, n]) => s + n, 0);
+  }
+  setze(daten) {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.puffer);
+    gl.bufferData(gl.ARRAY_BUFFER, daten instanceof Float32Array ? daten : new Float32Array(daten), gl.DYNAMIC_DRAW);
+    this.anzahl = daten.length / this.schritt;
+  }
+  zeichne(prog, modus) {
+    if (!this.anzahl) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.puffer);
+    let versatz = 0;
+    for (const [name, n] of this.layout) {
+      const ort = prog.ort(name);
+      if (ort >= 0) {
+        gl.enableVertexAttribArray(ort);
+        gl.vertexAttribPointer(ort, n, gl.FLOAT, false, this.schritt * 4, versatz * 4);
+      }
+      versatz += n;
+    }
+    gl.drawArrays(modus, 0, this.anzahl);
+    for (const [name] of this.layout) {
+      const ort = prog.ort(name);
+      if (ort >= 0) gl.disableVertexAttribArray(ort);
+    }
+  }
+}
+
+const UEBERHOEHUNG = 1.0;
+
+export class Ansicht3D {
+  constructor(canvas, overlay) {
+    this.canvas = canvas;
+    this.overlay = overlay;
+    this.octx = overlay.getContext('2d');
+    const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: false });
+    if (!gl) throw new Error('WebGL wird von diesem Gerät nicht unterstützt.');
+    this.gl = gl;
+    this.licht = programm(gl, VS_LICHT, FS_LICHT);
+    this.einfach = programm(gl, VS_EINFACH, FS_EINFACH);
+    this.tilt = programm(gl, VS_BILD, FS_TILT);
+    this.gelaendeNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
+    this.anlagenNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
+    this.linienNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.punkteNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
+    this.bildNetz = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bildNetz);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    this.effekte = new Effekte();
+    this.optionen = { tiltShift: false, tageslicht: true, wetter: true };
+    this.kamera = { x: 0, z: 0, gier: 0.6, neigung: 0.6, abstand: 3000, ortho: false };
+    this.flug = null;
+    this.uhr = 0;
+    this.anlagenSchluessel = '';
+    this.geldSammler = new Map();
+    this.geldUhr = 0;
+    this.skala = 1;
+  }
+
+  // ----- Gelände -----
+
+  setzeGelaende(gel) {
+    this.gel = gel;
+    this.effekte = new Effekte();
+    this.anlagenSchluessel = '';
+    const g = gel.groesse;
+    const n = Math.min(gel.n, 129);
+    const s = g / (n - 1);
+    const H = (x, y) => (hoeheBei(gel, x, y) - gel.min) * UEBERHOEHUNG;
+    const daten = [];
+    const punkt = (x, y) => [x - g / 2, H(x, y), y - g / 2];
+    for (let j = 0; j < n - 1; j++) {
+      for (let i = 0; i < n - 1; i++) {
+        const x = i * s;
+        const y = j * s;
+        const a = punkt(x, y);
+        const b = punkt(x + s, y);
+        const c = punkt(x, y + s);
+        const d = punkt(x + s, y + s);
+        // Diagonale abwechselnd, damit es nicht gestreift aussieht
+        const tris = (i + j) % 2 ? [[a, c, b], [b, c, d]] : [[a, c, d], [a, d, b]];
+        for (const t of tris) {
+          const normale = v3.norm(v3.cross(v3.sub(t[1], t[0]), v3.sub(t[2], t[0])));
+          const mx = (t[0][0] + t[1][0] + t[2][0]) / 3 + g / 2;
+          const mz = (t[0][2] + t[1][2] + t[2][2]) / 3 + g / 2;
+          const farbe = this.bodenFarbe(mx, mz, normale);
+          for (const p of t) daten.push(p[0], p[1], p[2], normale[0], normale[1], normale[2], farbe[0], farbe[1], farbe[2]);
+        }
+      }
+    }
+    this.gelaendeNetz.setze(daten);
+    this.kamera = { x: 0, z: 0, gier: 0.7, neigung: 0.62, abstand: g * 1.25, ortho: false };
+    this.flug = null;
+  }
+
+  bodenFarbe(x, y, normale) {
+    const gel = this.gel;
+    const h = hoeheBei(gel, x, y);
+    const neigung = Math.hypot(normale[0], normale[2]) / Math.max(0.05, normale[1]) * 100;
+    const rausch = zufall(Math.floor(x / 40), Math.floor(y / 40));
+    const flecken = wertRauschen(x / 320, y / 320) * 0.8 + wertRauschen(x / 90, y / 90) * 0.12 + rausch * 0.08;
+    if (neigung > 95) return [0.6, 0.62, 0.66].map((c) => c + rausch * 0.06);
+    const grenze = BAUMGRENZE + (flecken - 0.5) * 220;
+    if (h < grenze && neigung < 80 && flecken < 0.3 + Math.min(1, (grenze - h) / 220) * 0.32) {
+      return [0.33 + rausch * 0.05, 0.52 + rausch * 0.06, 0.42 + rausch * 0.04];
+    }
+    return [0.95, 0.97, 1.0].map((c) => c - rausch * 0.03);
+  }
+
+  hoehe3d(x, y) {
+    return (hoeheBei(this.gel, x, y) - this.gel.min) * UEBERHOEHUNG;
+  }
+
+  zu3d(p, ueber = 0) {
+    const g = this.gel.groesse;
+    return [p.x - g / 2, this.hoehe3d(p.x, p.y) + ueber, p.y - g / 2];
+  }
+
+  // ----- Anlagen als Geometrie -----
+
+  baueAnlagen(state) {
+    const daten = [];
+    const linien = [];
+    const quader = (mitte, bx, hy, bz, farbe, dach = null) => {
+      const [cx, cy, cz] = mitte;
+      const ecken = [
+        [cx - bx, cy, cz - bz], [cx + bx, cy, cz - bz], [cx + bx, cy, cz + bz], [cx - bx, cy, cz + bz],
+        [cx - bx, cy + hy, cz - bz], [cx + bx, cy + hy, cz - bz], [cx + bx, cy + hy, cz + bz], [cx - bx, cy + hy, cz + bz],
+      ];
+      const flaechen = [[4, 5, 6, 7, [0, 1, 0]], [0, 1, 5, 4, [0, 0, -1]], [1, 2, 6, 5, [1, 0, 0]], [2, 3, 7, 6, [0, 0, 1]], [3, 0, 4, 7, [-1, 0, 0]]];
+      for (const [a, b, c, d, nn] of flaechen) {
+        for (const i of [a, b, c, a, c, d]) daten.push(...ecken[i], ...nn, ...farbe);
+      }
+      if (dach) {
+        const spitze = cy + hy + bx * 0.9;
+        const dreiecke = [
+          [[cx - bx * 1.15, cy + hy, cz - bz * 1.1], [cx + bx * 1.15, cy + hy, cz - bz * 1.1], [cx + bx * 1.15, spitze, cz], [0, 0.7, -0.7]],
+          [[cx - bx * 1.15, cy + hy, cz - bz * 1.1], [cx + bx * 1.15, spitze, cz], [cx - bx * 1.15, spitze, cz], [0, 0.7, -0.7]],
+          [[cx - bx * 1.15, cy + hy, cz + bz * 1.1], [cx + bx * 1.15, spitze, cz], [cx + bx * 1.15, cy + hy, cz + bz * 1.1], [0, 0.7, 0.7]],
+          [[cx - bx * 1.15, cy + hy, cz + bz * 1.1], [cx - bx * 1.15, spitze, cz], [cx + bx * 1.15, spitze, cz], [0, 0.7, 0.7]],
+        ];
+        for (const [a, b, c, nn] of dreiecke) for (const p of [a, b, c]) daten.push(...p, ...nn, ...dach);
+      }
+    };
+
+    // Pisten als Bänder auf dem Gelände
+    for (const p of state.pisten) {
+      const farbe = hexZuRgb(SCHWIERIGKEITEN[p.schwierigkeit].farbe).map((c) => c * 0.75 + 0.25);
+      this.band(daten, p.punkte, 34, farbe, 1.2);
+    }
+    // Lifte: Seil, Stützen, Stationen
+    for (const l of state.lifte) {
+      const a = knotenById(state, l.von);
+      const b = knotenById(state, l.nach);
+      if (!a || !b) continue;
+      const t = LIFT_TYPEN[l.typ];
+      const farbe = hexZuRgb(t.farbe);
+      const hoch = l.typ === 'schlepplift' ? 7 : 14;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const stuetzen = Math.max(1, Math.floor(len / 150));
+      let vorher = this.zu3d(a, hoch);
+      for (let i = 1; i <= stuetzen + 1; i++) {
+        const q = { x: a.x + ((b.x - a.x) * i) / (stuetzen + 1), y: a.y + ((b.y - a.y) * i) / (stuetzen + 1) };
+        const oben = this.zu3d(q, hoch);
+        linien.push(...vorher, 0.15, 0.15, 0.18, 1, ...oben, 0.15, 0.15, 0.18, 1);
+        if (i <= stuetzen) quader(this.zu3d(q, 0), 1.6, hoch, 1.6, [0.45, 0.47, 0.5]);
+        vorher = oben;
+      }
+      quader(this.zu3d(a, 0), 9, 8, 9, farbe, [0.8, 0.82, 0.86]);
+      quader(this.zu3d(b, 0), 9, 8, 9, farbe, [0.8, 0.82, 0.86]);
+    }
+    // Gebäude
+    const proKnoten = new Map();
+    for (const h of state.gebaeude) {
+      const k = knotenById(state, h.knoten);
+      if (!k) continue;
+      const i = proKnoten.get(k.id) || 0;
+      proKnoten.set(k.id, i + 1);
+      const p = this.zu3d({ x: k.x + 26 + i * 24, y: k.y - 18 }, 0);
+      const farben = { huette: [[0.55, 0.36, 0.2], [0.75, 0.22, 0.18]], verleih: [[0.2, 0.45, 0.75], [0.9, 0.9, 0.95]],
+        skischule: [[0.95, 0.6, 0.15], [0.9, 0.9, 0.95]], parkhaus: [[0.55, 0.58, 0.62], null] }[h.typ];
+      quader(p, 9, h.typ === 'parkhaus' ? 10 : 7, 7, farben[0], farben[1]);
+    }
+    if (state.eingang !== null) {
+      const k = knotenById(state, state.eingang);
+      if (k) quader(this.zu3d({ x: k.x - 30, y: k.y + 20 }, 0), 22, 0.8, 16, [0.4, 0.45, 0.55]);
+    }
+    this.anlagenNetz.setze(daten);
+    this.linienNetz.setze(linien);
+  }
+
+  /** Band entlang einer Linie, auf das Gelände gelegt. */
+  band(daten, punkte, breite, farbe, ueber) {
+    const proben = abtasten(punkte, 14);
+    for (let i = 0; i < proben.length - 1; i++) {
+      const a = proben[i];
+      const b = proben[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const l = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / l) * breite * 0.5;
+      const ny = (dx / l) * breite * 0.5;
+      const p1 = this.zu3d({ x: a.x + nx, y: a.y + ny }, ueber);
+      const p2 = this.zu3d({ x: a.x - nx, y: a.y - ny }, ueber);
+      const p3 = this.zu3d({ x: b.x + nx, y: b.y + ny }, ueber);
+      const p4 = this.zu3d({ x: b.x - nx, y: b.y - ny }, ueber);
+      const normale = v3.norm(v3.cross(v3.sub(p2, p1), v3.sub(p3, p1)));
+      const nn = normale[1] < 0 ? v3.mul(normale, -1) : normale;
+      for (const p of [p1, p2, p3, p3, p2, p4]) daten.push(...p, ...nn, ...farbe);
+    }
+  }
+
+  // ----- Kamera -----
+
+  kameraDaten() {
+    const k = this.kamera;
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const zielY = this.gel ? this.hoehe3d(k.x + this.gel.groesse / 2, k.z + this.gel.groesse / 2) : 0;
+    const ziel = [k.x, zielY, k.z];
+    const richtung = [Math.cos(k.neigung) * Math.sin(k.gier), Math.sin(k.neigung), Math.cos(k.neigung) * Math.cos(k.gier)];
+    const abstand = k.ortho ? this.gel.groesse * 3 : k.abstand;
+    const auge = v3.add(ziel, v3.mul(richtung, abstand));
+    const ansicht = blickAuf(auge, ziel, [0, 1, 0]);
+    const aspekt = w / h;
+    const fov = 0.8;
+    let proj;
+    let halbH = 0;
+    if (k.ortho) {
+      halbH = k.abstand * Math.tan(fov / 2);
+      proj = ortho(-halbH * aspekt, halbH * aspekt, -halbH, halbH, 1, abstand * 3);
+    } else {
+      proj = perspektive(fov, aspekt, Math.max(5, abstand * 0.01), abstand * 6 + this.gel.groesse * 3);
+    }
+    const vorne = v3.norm(v3.sub(ziel, auge));
+    const rechts = v3.norm(v3.cross(vorne, [0, 1, 0]));
+    const oben = v3.cross(rechts, vorne);
+    return { auge, ziel, mvp: mal(proj, ansicht), vorne, rechts, oben, fov, aspekt, halbH, w, h };
+  }
+
+  /** Projektion eines Weltpunkts (2D-Koordinaten) auf den Bildschirm. */
+  zuBild(p, ueber = 0) {
+    const kd = this.kd || this.kameraDaten();
+    const [x, y, z] = this.zu3d(p, ueber);
+    const m = kd.mvp;
+    const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (cw <= 0) return { x: -9999, y: -9999, hinten: true };
+    return { x: (cx / cw * 0.5 + 0.5) * kd.w, y: (1 - (cy / cw * 0.5 + 0.5)) * kd.h, w: cw };
+  }
+
+  /** Strahl durch einen Bildschirmpunkt mit dem Gelände schneiden (für Klicks). */
+  zuWelt(sx, sy) {
+    const kd = this.kameraDaten();
+    const nx = (sx / kd.w) * 2 - 1;
+    const ny = 1 - (sy / kd.h) * 2;
+    let start;
+    let richtung;
+    if (this.kamera.ortho) {
+      start = v3.add(kd.auge, v3.add(v3.mul(kd.rechts, nx * kd.halbH * kd.aspekt), v3.mul(kd.oben, ny * kd.halbH)));
+      richtung = kd.vorne;
+    } else {
+      const t = Math.tan(kd.fov / 2);
+      start = kd.auge;
+      richtung = v3.norm(v3.add(kd.vorne, v3.add(v3.mul(kd.rechts, nx * t * kd.aspekt), v3.mul(kd.oben, ny * t))));
+    }
+    const g = this.gel.groesse;
+    const unter = (p) => p[1] < this.hoehe3d(p[0] + g / 2, p[2] + g / 2);
+    let vorher = 0;
+    const max = g * 8;
+    for (let t = 0; t < max; t += 8) {
+      const p = v3.add(start, v3.mul(richtung, t));
+      if (unter(p)) {
+        let a = vorher;
+        let b = t;
+        for (let i = 0; i < 20; i++) {
+          const m = (a + b) / 2;
+          if (unter(v3.add(start, v3.mul(richtung, m)))) b = m;
+          else a = m;
+        }
+        const q = v3.add(start, v3.mul(richtung, b));
+        return { x: q[0] + g / 2, y: q[2] + g / 2 };
+      }
+      vorher = t;
+    }
+    // Kein Treffer: Schnitt mit der Grundebene
+    const t = richtung[1] < 0 ? -start[1] / richtung[1] : 0;
+    const q = v3.add(start, v3.mul(richtung, t));
+    return { x: q[0] + g / 2, y: q[2] + g / 2 };
+  }
+
+  verschiebe(dx, dy) {
+    this.flug = null;
+    const k = this.kamera;
+    const kd = this.kameraDaten();
+    const pro = (k.ortho ? kd.halbH * 2 : k.abstand * 0.9) / kd.h;
+    const vor = v3.norm([kd.vorne[0], 0, kd.vorne[2]]);
+    const rechts = v3.norm([kd.rechts[0], 0, kd.rechts[2]]);
+    const g = this.gel.groesse;
+    k.x = Math.max(-g * 0.6, Math.min(g * 0.6, k.x - rechts[0] * dx * pro + vor[0] * dy * pro / Math.max(0.3, Math.sin(k.neigung))));
+    k.z = Math.max(-g * 0.6, Math.min(g * 0.6, k.z - rechts[2] * dx * pro + vor[2] * dy * pro / Math.max(0.3, Math.sin(k.neigung))));
+  }
+
+  drehe(dGier, dNeigung = 0) {
+    this.flug = null;
+    this.kamera.gier += dGier;
+    this.kamera.neigung = Math.max(0.15, Math.min(1.45, this.kamera.neigung + dNeigung));
+  }
+
+  zoome(faktor) {
+    this.flug = null;
+    const g = this.gel.groesse;
+    this.kamera.abstand = Math.max(g * 0.08, Math.min(g * 3, this.kamera.abstand / faktor));
+  }
+
+  zoomeWeich(faktor) {
+    const g = this.gel.groesse;
+    this.fliege({ abstand: Math.max(g * 0.08, Math.min(g * 3, (this.flug?.nach.abstand ?? this.kamera.abstand) / faktor)) }, 0.25);
+  }
+
+  fliegeZu(p, _skala, dauer = 0.7) {
+    const g = this.gel.groesse;
+    this.fliege({ x: p.x - g / 2, z: p.y - g / 2, abstand: Math.min(this.kamera.abstand, g * 0.6) }, dauer);
+  }
+
+  einpassen() {
+    this.fliege({ x: 0, z: 0, abstand: this.gel.groesse * 1.25, neigung: 0.62 }, 0.8);
+  }
+
+  /** Iso-Ansicht: orthografisch, 45° gedreht, klassischer Neigungswinkel. */
+  setzeIso(an) {
+    const k = this.kamera;
+    if (an) {
+      this.vorIso = { gier: k.gier, neigung: k.neigung };
+      k.ortho = true;
+      this.fliege({ gier: Math.round((k.gier - Math.PI / 4) / (Math.PI / 2)) * (Math.PI / 2) + Math.PI / 4, neigung: Math.atan(1 / Math.SQRT2) }, 0.6);
+    } else {
+      k.ortho = false;
+      if (this.vorIso) this.fliege(this.vorIso, 0.6);
+    }
+  }
+
+  fliege(ziel, dauer) {
+    const k = this.kamera;
+    const von = { x: k.x, z: k.z, gier: k.gier, neigung: k.neigung, abstand: k.abstand };
+    this.flug = { von, nach: { ...von, ...ziel }, t: 0, dauer };
+  }
+
+  animiere(dt) {
+    this.uhr += dt;
+    this.effekte.aktualisiere(dt);
+    if (this.flug) {
+      const f = this.flug;
+      f.t += dt;
+      const e = easing.einAus(Math.min(1, f.t / f.dauer));
+      for (const key of Object.keys(f.nach)) this.kamera[key] = f.von[key] + (f.nach[key] - f.von[key]) * e;
+      if (f.t >= f.dauer) this.flug = null;
+    }
+  }
+
+  ploppe() {}
+
+  // ----- Zeichnen -----
+
+  zeichne(state, tag, ui) {
+    if (!this.gel) return;
+    const gl = this.gl;
+    const dpr = window.devicePixelRatio || 1;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    for (const c of [this.canvas, this.overlay]) {
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+      }
+    }
+    const schluessel = JSON.stringify([state.pisten.map((p) => p.id), state.lifte.map((l) => [l.id, l.typ]), state.gebaeude.map((g) => g.id), state.eingang, state.knoten.length]);
+    if (schluessel !== this.anlagenSchluessel) {
+      this.anlagenSchluessel = schluessel;
+      this.baueAnlagen(state);
+    }
+    this.kd = this.kameraDaten();
+    const kd = this.kd;
+    this.skala = kd.h / (this.kamera.ortho ? kd.halbH * 2 : this.kamera.abstand); // grobe Pixel pro Meter
+
+    // Licht nach Tageszeit: Sonne wandert von Osten nach Westen
+    const anteil = tag && this.optionen.tageslicht ? tag.zeit / TAG_DAUER : 0.45;
+    const azimut = -Math.PI * 0.5 + anteil * Math.PI;
+    const hoehe = Math.sin(Math.max(0.08, Math.min(1, 0.2 + Math.sin(anteil * Math.PI) * 0.9))) * 0.9;
+    const licht = v3.norm([Math.sin(azimut), hoehe, -Math.cos(azimut) * 0.6]);
+    const abend = Math.max(0, (anteil - 0.7) / 0.3);
+    const morgen = Math.max(0, 1 - anteil / 0.15);
+    const lichtFarbe = [0.95 + abend * 0.1, 0.92 - abend * 0.25, 0.88 - abend * 0.45 + morgen * 0.1];
+    const sturm = state.wetter === 'sturm' && this.optionen.wetter;
+    const himmel = sturm ? [0.72, 0.76, 0.82] : [0.62 + abend * 0.3, 0.76 + abend * 0.02 - morgen * 0.05, 0.92 - abend * 0.3];
+    const umgebung = [0.42 + abend * 0.05, 0.46, 0.55 - abend * 0.08];
+
+    const mitTilt = this.optionen.tiltShift;
+    if (mitTilt) this.bereiteZiel(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mitTilt ? this.fbo : null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.clearColor(...himmel, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+
+    const L = this.licht;
+    gl.useProgram(L.p);
+    gl.uniformMatrix4fv(L.uni.uMVP, false, kd.mvp);
+    gl.uniform3fv(L.uni.uAuge, kd.auge);
+    gl.uniform3fv(L.uni.uLicht, licht);
+    gl.uniform3fv(L.uni.uLichtFarbe, lichtFarbe);
+    gl.uniform3fv(L.uni.uUmgebung, umgebung);
+    gl.uniform3fv(L.uni.uNebel, himmel);
+    gl.uniform1f(L.uni.uNebelDichte, (sturm ? 1.6 : 0.55) / (this.gel.groesse * 2.2));
+    gl.polygonOffset(1, 1);
+    this.gelaendeNetz.zeichne(L, gl.TRIANGLES);
+    gl.polygonOffset(-1, -4);
+    this.anlagenNetz.zeichne(L, gl.TRIANGLES);
+    gl.polygonOffset(0, 0);
+
+    const E = this.einfach;
+    gl.useProgram(E.p);
+    gl.uniformMatrix4fv(E.uni.uMVP, false, kd.mvp);
+    gl.uniform1f(E.uni.uPunktSkala, this.kamera.ortho ? 1 : 900 * dpr);
+    this.linienNetz.zeichne(E, gl.LINES);
+
+    // Gäste und umlaufende Kabinen als Punkte
+    const punkte = [];
+    const farben = [[0.18, 0.7, 0.27], [0.12, 0.44, 0.82], [0.94, 0.55, 0]];
+    const gross = this.kamera.ortho ? 5 * dpr : 6;
+    if (tag) {
+      for (const g of tag.gaeste) {
+        if (g.zustand === 'weg' || g.zustand === 'unterwegs' || g.zustand === 'huette') continue;
+        const pos = gastPosition(state, tag, g);
+        if (!pos) continue;
+        let { x, y } = pos;
+        if (g.zustand !== 'lift' && g.zustand !== 'piste') {
+          const winkel = g.id * 2.399;
+          const r = 12 + Math.sqrt(g.id % 60) * 4;
+          x += Math.cos(winkel) * r;
+          y += Math.sin(winkel) * r;
+        }
+        const hoch = g.zustand === 'lift' ? (state.lifte.find((l) => l.id === g.kante.id)?.typ === 'schlepplift' ? 2 : 11) : 2.5;
+        punkte.push(...this.zu3d({ x, y }, hoch), ...(g.zustand === 'lift' ? [0.15, 0.15, 0.15] : farben[g.koennen]), gross);
+      }
+    }
+    for (const l of state.lifte) {
+      if (l.typ === 'schlepplift') continue;
+      const a = knotenById(state, l.von);
+      const b = knotenById(state, l.nach);
+      if (!a || !b) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const abstandM = l.typ === 'gondel' ? 60 : 35;
+      const versatz = (this.uhr * LIFT_TYPEN[l.typ].tempo) % abstandM;
+      for (let d = versatz; d < len; d += abstandM) {
+        const t = d / len;
+        punkte.push(...this.zu3d({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, 12), ...(l.typ === 'gondel' ? [0.78, 0.49, 1] : [0.3, 0.32, 0.35]), gross * (l.typ === 'gondel' ? 1.6 : 1.1));
+      }
+    }
+    this.punkteNetz.setze(punkte);
+    this.punkteNetz.zeichne(E, gl.POINTS);
+
+    if (mitTilt) this.tiltPass(dpr);
+    this.zeichneOverlay(state, tag, ui, dpr, w, h, anteil);
+  }
+
+  bereiteZiel(w, h) {
+    const gl = this.gl;
+    if (this.fbo && this.fboW === w && this.fboH === h) return;
+    this.fboW = w;
+    this.fboH = h;
+    this.fbo = this.fbo || gl.createFramebuffer();
+    this.textur = this.textur || gl.createTexture();
+    this.tiefe = this.tiefe || gl.createRenderbuffer();
+    gl.bindTexture(gl.TEXTURE_2D, this.textur);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.tiefe);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textur, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.tiefe);
+  }
+
+  tiltPass(dpr) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.disable(gl.DEPTH_TEST);
+    const T = this.tilt;
+    gl.useProgram(T.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.textur);
+    gl.uniform1i(T.uni.uBild, 0);
+    gl.uniform2f(T.uni.uPixel, 1 / gl.drawingBufferWidth, 1 / gl.drawingBufferHeight);
+    gl.uniform1f(T.uni.uStaerke, 1.6 * dpr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bildNetz);
+    const ort = T.ort('aPos');
+    gl.enableVertexAttribArray(ort);
+    gl.vertexAttribPointer(ort, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disableVertexAttribArray(ort);
+  }
+
+  /** 2D-Ebene über der 3D-Szene: Namen, Bauvorschau, Beträge, Partikel, Schnee. */
+  zeichneOverlay(state, tag, ui, dpr, w, h, anteil) {
+    const ctx = this.octx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '600 12px system-ui, sans-serif';
+    const etikett = (text, p, farbe) => {
+      if (p.hinten) return;
+      const breite = ctx.measureText(text).width + 8;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.roundRect(p.x - breite / 2, p.y - 9, breite, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = farbe;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, p.x, p.y);
+      ctx.textAlign = 'start';
+      ctx.textBaseline = 'alphabetic';
+    };
+    for (const p of state.pisten) etikett(p.name, this.zuBild(p.punkte[Math.floor(p.punkte.length / 2)], 8), SCHWIERIGKEITEN[p.schwierigkeit].farbe);
+    for (const l of state.lifte) {
+      const a = knotenById(state, l.von);
+      const b = knotenById(state, l.nach);
+      if (a && b) etikett(l.name, this.zuBild({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 30), '#333');
+    }
+    if (state.eingang !== null) {
+      const k = knotenById(state, state.eingang);
+      if (k) etikett('🅿️ Eingang', this.zuBild(k, 25), '#1c7ed6');
+    }
+
+    // Auswahl hervorheben
+    const a = ui.auswahl;
+    if (a) {
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (a.art === 'piste') {
+        const p = state.pisten.find((x) => x.id === a.id);
+        p?.punkte.forEach((q, i) => {
+          const s = this.zuBild(q, 3);
+          if (i) ctx.lineTo(s.x, s.y);
+          else ctx.moveTo(s.x, s.y);
+        });
+      } else if (a.art === 'lift') {
+        const l = state.lifte.find((x) => x.id === a.id);
+        if (l) {
+          const s1 = this.zuBild(knotenById(state, l.von), 12);
+          const s2 = this.zuBild(knotenById(state, l.nach), 12);
+          ctx.moveTo(s1.x, s1.y);
+          ctx.lineTo(s2.x, s2.y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Bauvorschau
+    const v = ui.vorschau;
+    if (v) {
+      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 4;
+      if (v.art === 'lift' && v.tal) {
+        ctx.strokeStyle = v.fehler ? '#e03131' : '#2b8a3e';
+        const s1 = this.zuBild(v.tal, 12);
+        const s2 = this.zuBild(v.berg, 12);
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.stroke();
+      } else if (v.art === 'piste' && v.punkte?.length) {
+        ctx.strokeStyle = v.fehler ? '#e03131' : SCHWIERIGKEITEN[v.schwierigkeit].farbe;
+        ctx.beginPath();
+        abtasten(v.punkte, 20).forEach((q, i) => {
+          const s = this.zuBild(q, 3);
+          if (i) ctx.lineTo(s.x, s.y);
+          else ctx.moveTo(s.x, s.y);
+        });
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    if (ui.zeiger && ui.einrasten) {
+      const s = this.zuBild(ui.einrasten, 2);
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 10 + Math.sin(this.uhr * 6) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Beträge
+    if (tag) {
+      for (const e of tag.ereignisse.splice(0)) {
+        if (e.art === 'geld') this.geldSammler.set(e.knoten, (this.geldSammler.get(e.knoten) || 0) + e.betrag);
+      }
+      if (this.uhr - this.geldUhr > 0.4) {
+        this.geldUhr = this.uhr;
+        for (const [knoten, betrag] of this.geldSammler) {
+          const k = knotenById(state, knoten);
+          if (!k) continue;
+          const p = this.zuBild(k, 20);
+          if (!p.hinten) this.effekte.betrag(p.x, p.y - 10, `+${Math.round(betrag).toLocaleString('de-DE')} €`);
+          ui.beiGeld?.();
+        }
+        this.geldSammler.clear();
+      }
+    }
+    if (this.optionen.tageslicht && tag && anteil > 0.88) {
+      ctx.fillStyle = `rgba(40, 30, 90, ${((anteil - 0.88) / 0.12) * 0.25})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+    if (this.optionen.wetter) {
+      const staerke = { neuschnee: 0.8, sturm: 1, wolken: 0.1 }[state.wetter] ?? 0;
+      this.effekte.zeichneSchnee(ctx, w, h, ui.bildDt ?? 0.016, staerke, state.wetter === 'sturm' ? 160 : 10);
+    }
+    this.effekte.zeichne(ctx);
+  }
+
+  /** Anlage unter einem Bildschirmpunkt (über projizierte Linien). */
+  treffer(state, sx, sy) {
+    const nah = (a, b, r) => abstandZuStrecke({ x: sx, y: sy }, a, b) <= r;
+    const proKnoten = new Map();
+    for (const h of state.gebaeude) {
+      const k = knotenById(state, h.knoten);
+      if (!k) continue;
+      const i = proKnoten.get(k.id) || 0;
+      proKnoten.set(k.id, i + 1);
+      const p = this.zuBild({ x: k.x + 26 + i * 24, y: k.y - 18 }, 6);
+      if (Math.hypot(sx - p.x, sy - p.y) < 14) return { art: 'gebaeude', id: h.id };
+    }
+    for (const l of state.lifte) {
+      const a = this.zuBild(knotenById(state, l.von), 12);
+      const b = this.zuBild(knotenById(state, l.nach), 12);
+      if (nah(a, b, 9)) return { art: 'lift', id: l.id };
+    }
+    for (const p of state.pisten) {
+      const proben = abtasten(p.punkte, 30).map((q) => this.zuBild(q, 2));
+      for (let i = 1; i < proben.length; i++) if (nah(proben[i - 1], proben[i], 10)) return { art: 'piste', id: p.id };
+    }
+    return null;
+  }
+}
+
+function abstandZuStrecke(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function zufall(x, y) {
+  let h = Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+function wertRauschen(x, y) {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const tx = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
+  const ty = (y - y0) * (y - y0) * (3 - 2 * (y - y0));
+  const a = zufall(x0, y0);
+  const b = zufall(x0 + 1, y0);
+  const c = zufall(x0, y0 + 1);
+  const d = zufall(x0 + 1, y0 + 1);
+  return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+}
+

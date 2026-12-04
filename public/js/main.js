@@ -12,6 +12,7 @@ import { SCHWIERIGKEITEN } from './terrain.js';
 import { ladeGelaende, QUELLE } from './kacheln.js';
 import { Auswahl, VORSCHLAEGE } from './auswahl.js';
 import { Zeichner } from './render.js';
+import { Ansicht3D } from './ansicht3d.js';
 import { SZENARIEN, szenarioById, szenarioStand, ERFOLGE, pruefeErfolge } from './ziele.js';
 import { Effekte } from './effekte.js';
 import { klang, tonAn, setzeTon } from './ton.js';
@@ -284,6 +285,53 @@ $('hier-bauen').addEventListener('click', () => {
 
 const zeichner = new Zeichner($('karte'));
 Object.assign(zeichner.optionen, optionen);
+let ansicht3d = null;
+let ansicht = zeichner; // aktive Ansicht: 2D-Karte oder 3D
+
+function wechsleAnsicht(dreiD) {
+  if (dreiD && !ansicht3d) {
+    try {
+      ansicht3d = new Ansicht3D($('karte3d'), $('karte3d-overlay'));
+      Object.assign(ansicht3d.optionen, optionen);
+    } catch (err) {
+      meldung(`3D ist hier nicht verfügbar: ${err.message}`, 'fehler');
+      return;
+    }
+  }
+  ansicht = dreiD ? ansicht3d : zeichner;
+  $('karte').hidden = dreiD;
+  $('karte3d').hidden = !dreiD;
+  $('karte3d-overlay').hidden = !dreiD;
+  $('kamera-knoepfe').hidden = !dreiD;
+  $('ansicht-knopf').textContent = dreiD ? '2D' : '3D';
+  localStorage.setItem('skiresort:ansicht', dreiD ? '3d' : '2d');
+  if (spiel) {
+    requestAnimationFrame(() => {
+      if (dreiD && ansicht3d.gel !== spiel.gel) ansicht3d.setzeGelaende(spiel.gel);
+    });
+  }
+}
+
+$('ansicht-knopf').addEventListener('click', () => {
+  klang.klick();
+  wechsleAnsicht(ansicht !== ansicht3d);
+});
+
+$('kamera-knoepfe').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-kamera]');
+  if (!b || !ansicht3d) return;
+  klang.klick();
+  const k = ansicht3d.kamera;
+  const was = b.dataset.kamera;
+  if (was === 'links') ansicht3d.fliege({ gier: k.gier - Math.PI / 4 }, 0.5);
+  else if (was === 'rechts') ansicht3d.fliege({ gier: k.gier + Math.PI / 4 }, 0.5);
+  else if (was === 'hoch') ansicht3d.fliege({ neigung: Math.min(1.45, k.neigung + 0.25) }, 0.4);
+  else if (was === 'flach') ansicht3d.fliege({ neigung: Math.max(0.15, k.neigung - 0.25) }, 0.4);
+  else if (was === 'iso') {
+    ansicht3d.setzeIso(!k.ortho);
+    b.classList.toggle('an', k.ortho);
+  }
+});
 let spiel = null; // { state, gel, tag, tempo, letztesTempo, werkzeug, punkte, zeiger, auswahl, vorschau }
 
 async function starteSpiel(state, neu) {
@@ -311,6 +359,8 @@ async function starteSpiel(state, neu) {
   };
   zeige('spiel');
   zeichner.setzeGelaende(gel);
+  wechsleAnsicht(localStorage.getItem('skiresort:ansicht') === '3d');
+  if (ansicht === ansicht3d) ansicht3d.setzeGelaende(gel);
   $('spiel-name').textContent = state.name;
   $('preis').value = state.preis;
   document.body.classList.toggle('sandkasten', istSandbox(state));
@@ -410,6 +460,7 @@ $('preis').addEventListener('input', () => {
 });
 
 $('einpassen').addEventListener('click', () => {
+  if (ansicht === ansicht3d) return ansicht3d.einpassen();
   const g = spiel.gel.groesse;
   const c = $('karte');
   zeichner.fliegeZu({ x: g / 2, y: g / 2 }, (Math.min(c.clientWidth, c.clientHeight) / g) * 0.95);
@@ -425,17 +476,19 @@ $('griff').addEventListener('click', () => $('seite').classList.toggle('offen'))
 
 const zeiger = new Map();
 let zieht = false;
-const karte = $('karte');
+const karte = document.querySelector('.karten-rahmen');
 
 function lokal(e) {
   const r = karte.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+karte.addEventListener('contextmenu', (e) => e.preventDefault());
 karte.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.tutorial, .kamera-knoepfe')) return;
   karte.setPointerCapture(e.pointerId);
   const p = lokal(e);
-  zeiger.set(e.pointerId, { ...p, start: p });
+  zeiger.set(e.pointerId, { ...p, start: p, drehen: e.button === 2 || e.altKey || e.ctrlKey });
   zieht = false;
 });
 
@@ -450,16 +503,23 @@ karte.addEventListener('pointermove', (e) => {
       zeiger.set(e.pointerId, { ...alt, x: p.x, y: p.y });
       const [a2, b2] = [...zeiger.values()];
       const nachher = Math.hypot(a2.x - b2.x, a2.y - b2.y);
-      if (vorher > 0) zeichner.zoome(nachher / vorher, (a2.x + b2.x) / 2, (a2.y + b2.y) / 2);
+      if (vorher > 0) ansicht.zoome(nachher / vorher, (a2.x + b2.x) / 2, (a2.y + b2.y) / 2);
+      if (ansicht === ansicht3d) {
+        // Zwei Finger drehen die Kamera
+        const w1 = Math.atan2(b.y - a.y, b.x - a.x);
+        const w2 = Math.atan2(b2.y - a2.y, b2.x - a2.x);
+        ansicht3d.drehe(w2 - w1);
+      }
       zieht = true;
       return;
     }
     if (Math.hypot(p.x - alt.start.x, p.y - alt.start.y) > 6) zieht = true;
-    if (zieht) zeichner.verschiebe(p.x - alt.x, p.y - alt.y);
+    if (zieht && alt.drehen && ansicht === ansicht3d) ansicht3d.drehe((p.x - alt.x) * 0.008, (p.y - alt.y) * 0.006);
+    else if (zieht) ansicht.verschiebe(p.x - alt.x, p.y - alt.y);
     zeiger.set(e.pointerId, { ...alt, x: p.x, y: p.y });
   }
   if (e.pointerType === 'mouse') {
-    spiel.zeiger = zeichner.zuWelt(p.x, p.y);
+    spiel.zeiger = ansicht.zuWelt(p.x, p.y);
     berechneVorschau();
   }
 });
@@ -469,7 +529,7 @@ function pointerEnde(e) {
   zeiger.delete(e.pointerId);
   if (!spiel || !war || zieht || zeiger.size > 0) return;
   const p = lokal(e);
-  klick(zeichner.zuWelt(p.x, p.y), p);
+  klick(ansicht.zuWelt(p.x, p.y), p);
 }
 karte.addEventListener('pointerup', pointerEnde);
 karte.addEventListener('pointercancel', (e) => zeiger.delete(e.pointerId));
@@ -484,7 +544,7 @@ karte.addEventListener(
   (e) => {
     e.preventDefault();
     const p = lokal(e);
-    zeichner.zoomeWeich(e.deltaY < 0 ? 1.25 : 1 / 1.25, p.x, p.y);
+    ansicht.zoomeWeich(e.deltaY < 0 ? 1.25 : 1 / 1.25, p.x, p.y);
   },
   { passive: false },
 );
@@ -505,12 +565,12 @@ function istLiftWerkzeug(w) {
 }
 
 function effektBeiWelt(p, art = 'bauen') {
-  const q = zeichner.zuBild(p);
+  const q = ansicht.zuBild(p);
   if (art === 'abriss') {
-    zeichner.effekte.abriss(q.x, q.y);
+    ansicht.effekte.abriss(q.x, q.y);
     klang.abriss();
   } else {
-    zeichner.effekte.bauen(q.x, q.y);
+    ansicht.effekte.bauen(q.x, q.y);
     klang.bauen();
   }
 }
@@ -519,7 +579,7 @@ function klick(p, bild) {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
   if (w === 'ansehen' || w === 'abriss') {
-    spiel.auswahl = zeichner.treffer(state, bild.x, bild.y);
+    spiel.auswahl = ansicht.treffer(state, bild.x, bild.y);
     if (spiel.auswahl) {
       klang.klick();
       oeffneBlatt(true);
@@ -540,7 +600,7 @@ function klick(p, bild) {
   if (GEBAEUDE_WERKZEUGE.includes(w)) {
     const r = baueGebaeude(state, w, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
-    zeichner.ploppe(`g${r.gebaeude.id}`);
+    ansicht.ploppe(`g${r.gebaeude.id}`);
     effektBeiWelt(knotenById(state, r.gebaeude.knoten));
     nachBau(`${r.gebaeude.name} eröffnet.`);
     return;
@@ -599,7 +659,7 @@ function aktion(name) {
     if (istLiftWerkzeug(w) && spiel.punkte.length === 2) {
       const r = baueLift(state, gel, w, spiel.punkte[0], spiel.punkte[1]);
       if (!r.ok) return meldung(r.fehler, 'fehler');
-      zeichner.ploppe(`l${r.lift.id}`);
+      ansicht.ploppe(`l${r.lift.id}`);
       effektBeiWelt(knotenById(state, r.lift.nach));
       nachBau(`${r.lift.name} gebaut. Zeichne jetzt eine Piste von der Bergstation hinunter.`);
       tutorialEreignis('lift');
@@ -607,7 +667,7 @@ function aktion(name) {
     } else if (w === 'piste' && spiel.punkte.length >= 2) {
       const r = bauePiste(state, gel, spiel.punkte);
       if (!r.ok) return meldung(r.fehler, 'fehler');
-      zeichner.ploppe(`p${r.piste.id}`);
+      ansicht.ploppe(`p${r.piste.id}`);
       effektBeiWelt(r.piste.punkte[Math.floor(r.piste.punkte.length / 2)]);
       nachBau(`${r.piste.name} (${SCHWIERIGKEITEN[r.piste.schwierigkeit].name}) eröffnet.`);
       tutorialEreignis('piste');
@@ -631,7 +691,7 @@ function aktion(name) {
   } else if (name === 'aufruesten' && spiel.auswahl?.art === 'lift') {
     const r = ruesteAuf(state, spiel.auswahl.id);
     if (!r.ok) return meldung(r.fehler, 'fehler');
-    zeichner.ploppe(`l${r.lift.id}`);
+    ansicht.ploppe(`l${r.lift.id}`);
     effektBeiWelt(knotenById(state, r.lift.nach));
     nachBau(`${r.lift.name} ist jetzt ein ${LIFT_TYPEN[r.lift.typ].name}.`);
   } else if (name === 'umbenennen' && spiel.auswahl) {
@@ -644,7 +704,7 @@ function aktion(name) {
     }
   } else if (name === 'hinfliegen' && spiel.auswahl) {
     const ort = ortVon(spiel.auswahl, finde(spiel.auswahl));
-    if (ort) zeichner.fliegeZu(ort, Math.max(zeichner.skala, 0.6));
+    if (ort) ansicht.fliegeZu(ort, Math.max(ansicht.skala, 0.6));
   }
 }
 
@@ -696,7 +756,7 @@ function pruefeFortschritt() {
         <ul>${stand.ziele.map((z) => `<li>${z.erreicht ? '✅' : '❌'} ${esc(z.text)}</li>`).join('')}</ul>
         <p>Du kannst hier frei weiterbauen oder ein anderes Szenario spielen.</p>
         <button class="gross primaer" data-schliessen>Weiterbauen</button>`);
-      if (stand.sterne) zeichner.effekte.konfetti(window.innerWidth);
+      if (stand.sterne) ansicht.effekte.konfetti(window.innerWidth);
     }
   }
 }
@@ -709,7 +769,7 @@ function feiere(titel, text) {
 function naechsteFeier() {
   const f = feierSchlange[0];
   if (!f) return;
-  zeichner.effekte.konfetti($('karte').clientWidth);
+  ansicht.effekte.konfetti($('karte').clientWidth);
   klang.erfolg();
   const el = document.createElement('div');
   el.className = 'feier';
@@ -981,9 +1041,9 @@ function schleife(jetzt) {
     }
     if (tag.fertig) tagesende();
   }
-  zeichner.animiere(dt);
+  ansicht.animiere(dt);
   spiel.bildDt = dt;
-  zeichner.zeichne(state, spiel.tag, spiel);
+  ansicht.zeichne(state, spiel.tag, spiel);
   aktualisiereLeiste();
   if (jetzt - letzteInfo > 700 && spiel.auswahl) {
     letzteInfo = jetzt;
@@ -1066,6 +1126,7 @@ for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'],
   $(id).addEventListener('change', () => {
     optionen[key] = $(id).checked;
     zeichner.optionen[key] = optionen[key];
+    if (ansicht3d) ansicht3d.optionen[key] = optionen[key];
     speichereOptionen();
   });
 }
@@ -1101,7 +1162,7 @@ window.addEventListener('beforeunload', () => {
 });
 
 // Testhilfe für Browser-Tests: Zugriff auf den Spielzustand.
-window.__skiresort = { get spiel() { return spiel; }, zeichner };
+window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht };
 
 zeigeStart();
 requestAnimationFrame(schleife);
