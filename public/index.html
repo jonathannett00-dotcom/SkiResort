@@ -2,8 +2,16 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#eef2f8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SkiResort">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>SkiResort</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -28,6 +36,8 @@
       <h2 id="spiele-titel">Deine Skigebiete</h2>
       <ul id="spielliste" class="spielliste"></ul>
       <p id="keine-spiele" class="leise" hidden></p>
+      <button id="import-knopf" class="text-knopf import"><i data-symbol="import"></i>Spielstand aus Datei laden</button>
+      <input id="import-datei" type="file" accept=".json,application/json" hidden>
     </div>
   </section>
 
@@ -85,7 +95,7 @@
       <button id="menue" class="rund" data-tip="Menü" data-symbol="menue"></button>
       <div class="hud-titel">
         <b id="spiel-name"></b>
-        <span class="hud-zeile"><span id="datum"></span> · <span id="uhr"></span><i id="wetter" class="wetter"></i></span>
+        <span class="hud-zeile"><span id="datum"></span> · <span id="uhr"></span><i id="wetter" class="wetter"></i><i id="gespeichert" class="gespeichert" data-symbol="haken" title="Gespeichert"></i></span>
       </div>
     </header>
 
@@ -137,6 +147,8 @@
         <button data-kamera="iso" data-tip="Isometrisch" data-symbol="iso"></button>
       </span>
       <button id="einpassen" data-tip="Ganzes Gebiet" data-symbol="zentrieren"></button>
+      <span class="strich"></span>
+      <button id="rueckgaengig" data-tip="Rückgängig (Strg+Z)" data-symbol="rueckgaengig" disabled></button>
     </div>
 
     <div id="ticker" class="ticker glas" role="status" hidden><span id="ticker-text"></span></div>
@@ -178,10 +190,12 @@
       <label><span>Tageslicht</span><input type="checkbox" id="opt-licht" class="kippschalter"></label>
       <label><span>Wetter</span><input type="checkbox" id="opt-wetter" class="kippschalter"></label>
       <label><span>Höhenlinien</span><input type="checkbox" id="opt-linien" class="kippschalter"></label>
+      <label><span>Tagesbericht nur kurz</span><input type="checkbox" id="opt-kurz" class="kippschalter"></label>
     </div>
     <div class="menue-liste">
       <button id="bank-knopf"><i data-symbol="bank"></i>Bank</button>
       <button id="m-speichern"><i data-symbol="speichern"></i>Speichern</button>
+      <button id="m-export"><i data-symbol="export"></i>Exportieren</button>
       <button id="m-hilfe"><i data-symbol="hilfe"></i>Anleitung</button>
       <button id="m-uebersicht"><i data-symbol="tuer"></i>Zur Startseite</button>
     </div>
@@ -192,7 +206,7 @@
     <h2>So spielst du</h2>
     <ol class="anleitung">
       <li><b>Eingang</b> ins Tal setzen. Hier kommen die Gäste an.</li>
-      <li><b>Lift</b> bauen: Tal- und Bergstation antippen.</li>
+      <li><b>Lift</b> bauen: von der Tal- zur Bergstation ziehen oder beide antippen.</li>
       <li><b>Piste</b> mit Finger oder Maus von oben nach unten ziehen. Die Farbe folgt dem echten Gefälle.</li>
       <li><b>Gebäude</b> bringen Einnahmen, ein Parkhaus mehr Gäste.</li>
       <li><b>Lifte aufrüsten</b>, wenn die Schlangen lang werden.</li>

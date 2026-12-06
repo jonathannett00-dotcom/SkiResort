@@ -312,29 +312,86 @@ summary::after { content: ' ›'; }
 .menue-liste button { display: flex; align-items: center; gap: 0.55em; font-size: 0.88rem; background: var(--flaeche); border-color: transparent; }
 .menue-liste .sym { width: 18px; height: 18px; color: var(--tinte-weich); }
 
-/* ---------- Schmale Bildschirme ---------- */
-@media (max-width: 820px) {
-  .hud-links { top: 10px; left: 10px; right: 10px; max-width: none; padding-right: 1em; }
-  .hud-rechts { top: 62px; left: 50%; right: auto; transform: translateX(-50%); }
+
+.version { text-align: center; margin: 0.9em 0 0; font-size: 0.72rem; }
+
+/* ---------- Tablet und Handy ---------- */
+html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+.gespeichert { opacity: 0; color: var(--gold); margin-left: 0.3em; }
+.gespeichert .sym { width: 13px; height: 13px; }
+.gespeichert.sichtbar { animation: gespeichert 1.6s ease-out; }
+@keyframes gespeichert { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.import { display: inline-flex; align-items: center; gap: 0.4em; margin-top: 1.2em; }
+.import .sym { width: 16px; height: 16px; }
+#rueckgaengig:disabled { opacity: 0.3; }
+
+/* Sichere Ränder (Notch, Home-Leiste) */
+.hud-links { top: calc(env(safe-area-inset-top) + 14px); left: calc(env(safe-area-inset-left) + 14px); }
+.hud-rechts { top: calc(env(safe-area-inset-top) + 14px); right: calc(env(safe-area-inset-right) + 14px); }
+.werkzeuge { left: calc(env(safe-area-inset-left) + 14px); }
+.ausklapp { left: calc(env(safe-area-inset-left) + 72px); }
+.steuerung { bottom: calc(env(safe-area-inset-bottom) + 16px); }
+.ticker { bottom: calc(env(safe-area-inset-bottom) + 74px); }
+.seite { right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 70px); }
+.auswahl-panel { top: calc(env(safe-area-inset-top) + 16px); left: calc(env(safe-area-inset-left) + 16px); }
+
+/* Größere Ziele für Finger */
+@media (pointer: coarse) {
+  .werkzeuge button { width: 50px; height: 50px; }
+  .steuerung button { width: 44px; height: 44px; }
+  button.rund { width: 42px; height: 42px; }
+  .regler input { height: 28px; }
+  .ausklapp button { padding: 0.75em 0.9em; }
+}
+
+/* Handy quer und kleine Höhen: alles kompakter */
+@media (max-height: 520px) and (min-width: 600px) {
+  .werkzeuge { gap: 0; padding: 0.25em; }
+  .werkzeuge button { width: 40px; height: 40px; }
+  .werkzeuge .strich { margin: 0.1em 0; }
+  .ausklapp { left: calc(env(safe-area-inset-left) + 62px); }
+  .steuerung { bottom: calc(env(safe-area-inset-bottom) + 8px); }
+  .steuerung button { width: 36px; height: 36px; }
+  .ticker { bottom: calc(env(safe-area-inset-bottom) + 56px); }
+  .seite { top: calc(env(safe-area-inset-top) + 62px); max-height: calc(100% - 130px); width: 250px; padding: 0.8em 0.9em; }
+  .hud-links, .hud-rechts { top: calc(env(safe-area-inset-top) + 8px); }
+  .meldung { bottom: 64px; }
+  .werkzeuge { top: calc(env(safe-area-inset-top) + 64px); transform: none; }
+  .ausklapp { top: calc(env(safe-area-inset-top) + 64px); transform: none; animation: none; }
+  .feier { top: calc(env(safe-area-inset-top) + 64px); }
+  .meldung { bottom: auto; top: calc(env(safe-area-inset-top) + 72px); }
+}
+
+/* Schmale Bildschirme (Handy hochkant) */
+@media (max-width: 700px) {
+  .hud-links { top: calc(env(safe-area-inset-top) + 10px); left: 10px; right: 10px; max-width: none; padding-right: 1em; }
+  .hud-rechts { top: calc(env(safe-area-inset-top) + 62px); left: 50%; right: auto; transform: translateX(-50%); }
   .hud-rechts .wert { padding: 0 0.5em; font-size: 0.82rem; }
-  .steuerung { top: 114px; bottom: auto; }
+  .steuerung { top: calc(env(safe-area-inset-top) + 114px); bottom: auto; left: 50%; max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+  .steuerung button { width: 36px; height: 36px; }
+  .regler input { width: 56px; }
+  .regler { padding: 0 0.2em; gap: 0.3em; }
   .steuerung button { width: 34px; height: 34px; }
-  .regler input { width: 80px; }
-  .regler { padding: 0 0.3em; }
-  .ticker { top: 164px; bottom: auto; font-size: 0.78rem; width: max-content; }
-  .tutorial { top: 164px; }
-  .werkzeuge { top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); flex-direction: row; z-index: 7 !important; }
+  /* Drehen geht hier mit zwei Fingern, die Knöpfe würden die Leiste sprengen */
+  [data-kamera="links"], [data-kamera="rechts"] { display: none !important; }
+  .ticker { top: calc(env(safe-area-inset-top) + 166px); bottom: auto; font-size: 0.78rem; width: max-content; }
+  .tutorial { top: calc(env(safe-area-inset-top) + 166px); }
+  .werkzeuge { top: auto; bottom: calc(env(safe-area-inset-bottom) + 12px); left: 50%; transform: translateX(-50%); flex-direction: row; z-index: 7 !important; }
   .werkzeuge .strich { width: 1px; height: 22px; margin: 0 0.2em; }
-  .ausklapp { left: 50%; top: auto; bottom: 74px; transform: translateX(-50%); flex-direction: row; min-width: 0; animation: none; z-index: 7 !important; }
+  .werkzeuge button { width: 46px; height: 46px; }
+  .ausklapp { left: 50%; top: auto; bottom: calc(env(safe-area-inset-bottom) + 80px); transform: translateX(-50%); flex-direction: row; min-width: 0; animation: none; z-index: 7 !important; }
   .ausklapp button { flex-direction: column; gap: 0.25em; font-size: 0.7rem; padding: 0.5em 0.6em; }
   .ausklapp button.gesperrt::after { display: none; }
-  .meldung { bottom: 82px; }
+  .meldung { bottom: auto; top: calc(env(safe-area-inset-top) + 214px); }
+  .feier { top: calc(env(safe-area-inset-top) + 214px); width: max-content; max-width: 90vw; }
   .seite {
     left: 0 !important; right: 0; top: auto; bottom: 0; width: auto; max-height: 55vh; z-index: 6 !important; border-radius: 24px 24px 0 0;
-    padding-bottom: 82px; transform: translateY(calc(100% - 118px)); transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 86px); transform: translateY(calc(100% - 118px - env(safe-area-inset-bottom)));
+    transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   .seite.offen { transform: none; }
   .griff { display: block; }
+  .auswahl-panel { top: auto; bottom: calc(env(safe-area-inset-bottom) + 12px); left: 12px; width: calc(100vw - 24px); max-height: 52vh; }
 }
-
-.version { text-align: center; margin: 0.9em 0 0; font-size: 0.72rem; }

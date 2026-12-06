@@ -55,6 +55,9 @@ const S = {
   speichern: 'M5 4h11.5L20 7.5V20H4V4zM8 4v5h8V4M8 20v-6h8v6',
   hilfe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM9.5 9.5a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8v.5M12 17.3v.4',
   tuer: 'M14 4H6v16h8M10 12h10M17 9l3 3-3 3',
+  rueckgaengig: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  export: 'M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16.5v3h15v-3',
+  import: 'M12 14.5v-11M7.5 8l4.5-4.5L16.5 8M4.5 16.5v3h15v-3',
 };
 
 /** Symbole, die zusätzlich gefüllt werden. */

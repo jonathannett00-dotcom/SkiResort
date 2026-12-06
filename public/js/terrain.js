@@ -227,3 +227,31 @@ export function glaetteStrich(punkte, toleranz = 6) {
   }
   return glatt.filter((_, i) => behalten[i]);
 }
+
+/**
+ * Teilstücke einer Pistenlinie mit ihrer örtlichen Schwierigkeit, für die Live-Färbung beim Zeichnen.
+ * art ist 'blau', 'rot', 'schwarz' oder 'bergauf'.
+ */
+export function pistenAbschnitte(gel, punkte, schritt = 15) {
+  const proben = abtasten(punkte, schritt);
+  const teile = [];
+  for (let k = 1; k < proben.length; k++) {
+    const a = proben[k - 1];
+    const b = proben[k];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d < 1e-6) continue;
+    const h0 = hoeheBei(gel, a.x, a.y);
+    const h1 = hoeheBei(gel, b.x, b.y);
+    const laengs = ((h0 - h1) / d) * 100;
+    const quer = neigungBei(gel, b.x, b.y) * 0.55;
+    const g = Math.max(laengs, quer);
+    let art = 'blau';
+    if (laengs < -8) art = 'bergauf';
+    else if (g > SCHWIERIGKEITEN.rot.maxGefaelle) art = 'schwarz';
+    else if (g > SCHWIERIGKEITEN.blau.maxGefaelle) art = 'rot';
+    const letztes = teile.at(-1);
+    if (letztes && letztes.art === art) letztes.punkte.push(b);
+    else teile.push({ art, punkte: [a, b] });
+  }
+  return teile;
+}

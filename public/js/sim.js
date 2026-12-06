@@ -461,3 +461,31 @@ function liftNach(state, id) {
 export function anzahlAufDemBerg(tag) {
   return tag.gaeste.filter((g) => g.zustand !== 'weg' && g.zustand !== 'unterwegs').length;
 }
+
+/** Laufenden Tag in speicherbare Daten umwandeln (Schlangen als Gast-Nummern, ohne Netz). */
+export function tagZuDaten(tag) {
+  return {
+    ...tag,
+    netz: undefined,
+    ereignisse: [],
+    schlangen: [...tag.schlangen].map(([k, liste]) => [k, liste.map((g) => g.id)]),
+    guthaben: [...tag.guthaben],
+    beschwerden: { ...tag.beschwerden, stau: [...tag.beschwerden.stau] },
+  };
+}
+
+/** Gespeicherten Tag wiederherstellen; das Netz wird aus dem Spielstand neu gebaut. */
+export function tagAusDaten(state, daten) {
+  const gaeste = daten.gaeste;
+  const tag = {
+    ...daten,
+    gaeste,
+    ereignisse: [],
+    netz: baueNetz(state),
+    schlangen: new Map(daten.schlangen.map(([k, ids]) => [k, ids.map((i) => gaeste[i]).filter(Boolean)])),
+    guthaben: new Map(daten.guthaben),
+    beschwerden: { ...daten.beschwerden, stau: new Map(daten.beschwerden.stau) },
+  };
+  for (const l of state.lifte) for (const r of [1, -1]) if (!tag.schlangen.has(`${l.id}:${r}`)) tag.schlangen.set(`${l.id}:${r}`, []);
+  return tag;
+}

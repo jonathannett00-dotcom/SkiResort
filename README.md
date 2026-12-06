@@ -37,3 +37,11 @@ Node 20 oder neuer, keine Abhängigkeiten.
 
 - Höhendaten: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) auf AWS Open Data (Mapzen, Terrarium-Format), u. a. aus SRTM, EU-DEM, NED, GMTED, ETOPO1. Kein Schlüssel nötig.
 - Ortssuche: [Nominatim](https://nominatim.org/) © OpenStreetMap-Mitwirkende.
+
+## Auf iPad und Handy
+
+Online-Version öffnen und in Safari über „Teilen“ → „Zum Home-Bildschirm“ hinzufügen. Dann startet SkiResort wie eine App, im Vollbild und auch ohne Netz (bereits geladene Gebiete).
+
+**Speichern:** Das Spiel speichert automatisch alle 20 Sekunden, beim Wechseln der App und beim Schließen, samt laufendem Skitag. Im Menü lässt sich ein Spielstand als Datei exportieren und auf der Startseite wieder laden, etwa für ein anderes Gerät.
+
+**Bedienung:** Ein Finger verschiebt, zwei Finger zoomen und drehen, doppelt tippen zoomt heran. Lifte von der Tal- zur Bergstation ziehen, Pisten hangabwärts zeichnen (die Linie färbt sich live nach dem Gefälle). Rückgängig über den Pfeil in der Steuerleiste oder Strg+Z.

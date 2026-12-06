@@ -5,10 +5,10 @@ import {
   einrasten, erwarteteGaeste, tagesKosten, pistenKm, datumText, euro, LIFT_TYPEN, GEBAEUDE, WETTER,
   ABRISS_ERSTATTUNG, SAISON_TAGE, knotenById, stufe, stufenFortschritt, STUFEN, FREISCHALTUNG, freigeschaltet,
   istSandbox, aufruestVorschau, ruesteAuf, nimmKredit, tilgeKredit, kreditRahmen, KREDIT_ZINS_TAG, offlineErtrag,
-  parkplaetze, PISTE_PFLEGE_PRO_METER, parkplatzVoll,
+  parkplaetze, PISTE_PFLEGE_PRO_METER, parkplatzVoll, serialisiere, deserialisiere,
 } from './game.js';
 import { starteTag, schritt, beendeTag, aktualisiereNetz, uhrzeit, anzahlAufDemBerg } from './sim.js';
-import { SCHWIERIGKEITEN, glaetteStrich } from './terrain.js';
+import { SCHWIERIGKEITEN, glaetteStrich, pistenAbschnitte } from './terrain.js';
 import { ladeGelaende, QUELLE } from './kacheln.js';
 import { Auswahl, VORSCHLAEGE } from './auswahl.js';
 import { Zeichner } from './render.js';
@@ -21,7 +21,7 @@ import { symbol, fuelleSymbole } from './symbole.js';
 
 const $ = (id) => document.getElementById(id);
 /** Sichtbar im Menü, damit man prüfen kann, ob die neue Version geladen ist. */
-const VERSION_TEXT = 'Version 0.6 · Freihand-Pisten, Regler, Höhenlinien, Fels und Nadelbäume';
+const VERSION_TEXT = 'Version 0.7 · iPad und Handy, Speichern, neuer Zoom';
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
 
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
@@ -57,7 +57,8 @@ function zeigeDialog(id, html) {
 // ---------- Einstellungen ----------
 
 const OPTIONEN_KEY = 'skiresort:optionen';
-const optionen = { tiltShift: true, tageslicht: true, wetter: true, hoehenlinien: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
+const BERUEHRUNG = matchMedia('(pointer: coarse)').matches;
+const optionen = { tiltShift: !BERUEHRUNG, tageslicht: true, wetter: true, hoehenlinien: true, kurzbericht: false, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
 
 function speichereOptionen() {
   localStorage.setItem(OPTIONEN_KEY, JSON.stringify(optionen));
@@ -357,8 +358,9 @@ async function starteSpiel(state, neu) {
     return;
   }
   const offline = neu ? { betrag: 0 } : offlineErtrag(state);
+  const fortgesetzt = neu ? null : speicher.ladeTag(state);
   spiel = {
-    state, gel, tag: starteTag(state), tempo: 0, letztesTempo: 1, werkzeug: 'ansehen',
+    state, gel, tag: fortgesetzt || starteTag(state), tempo: 0, rueck: [], letztesTempo: 1, werkzeug: 'ansehen',
     punkte: [], zeiger: null, auswahl: null, vorschau: null, stufe: stufe(state),
     beiGeld: () => {
       if (spiel.tempo <= 4 && performance.now() - (spiel.letzteKasse || 0) > 900) {
@@ -377,6 +379,7 @@ async function starteSpiel(state, neu) {
   waehleWerkzeug(state.eingang === null ? 'eingang' : 'ansehen');
   setzeTempo(0);
   if (gel.max - gel.min < 150) meldung('Hier ist es ziemlich flach.', 'info');
+  else if (fortgesetzt) meldung(`Der Skitag geht weiter: ${uhrzeit(fortgesetzt.zeit)} Uhr.`, 'ok');
   if (offline.betrag > 0) {
     state.geld += offline.betrag;
     zeigeDialog('hinweis-dialog', `<h2>Willkommen zurück!</h2>
@@ -386,7 +389,8 @@ async function starteSpiel(state, neu) {
     klang.erfolg();
   }
   state.zuletzt = Date.now();
-  speicher.speichere(state);
+  speichereSpiel(true);
+  speicher.bitteUmDauerhaftenSpeicher();
   if (neu && state.modus === 'szenario') zeigeSzenarioStart();
   else if (neu && localStorage.getItem('skiresort:tutorial-fertig') !== 'ja') starteTutorial();
   else if (neu) zeigeDialog('hilfe');
@@ -520,12 +524,23 @@ function lokal(e) {
 karte.addEventListener('contextmenu', (e) => e.preventDefault());
 karte.addEventListener('pointerdown', (e) => {
   for (const a of document.querySelectorAll('.ausklapp')) a.hidden = true;
-  karte.setPointerCapture(e.pointerId);
+  try {
+    karte.setPointerCapture(e.pointerId);
+  } catch {
+    // manche Geräte erlauben das nicht; dann ohne
+  }
   const p = lokal(e);
   zeiger.set(e.pointerId, { ...p, start: p, drehen: e.button === 2 || e.altKey || e.ctrlKey, schieben: e.button === 1 });
   zieht = false;
   // Pistenwerkzeug: mit einem Finger bzw. der linken Maustaste wird gezeichnet.
-  if (spiel?.werkzeug === 'piste' && e.button === 0 && zeiger.size === 1 && !e.altKey && !e.ctrlKey) {
+  if (spiel && istLiftWerkzeug(spiel.werkzeug) && e.button === 0 && zeiger.size === 1 && spiel.punkte.length !== 1 && !e.altKey && !e.ctrlKey) {
+    // Lift: an der Talstation drücken und zur Bergstation ziehen (oder zweimal tippen)
+    const w = ansicht.zuWelt(p.x, p.y);
+    spiel.liftZug = { id: e.pointerId, start: p };
+    spiel.punkte = [w];
+    spiel.zeiger = w;
+    berechneVorschau();
+  } else if (spiel?.werkzeug === 'piste' && e.button === 0 && zeiger.size === 1 && !e.altKey && !e.ctrlKey) {
     const w = ansicht.zuWelt(p.x, p.y);
     spiel.strich = { id: e.pointerId, roh: [w], letzter: p };
     spiel.punkte = [w];
@@ -542,6 +557,14 @@ karte.addEventListener('pointermove', (e) => {
   if (!spiel) return;
   const p = lokal(e);
   const alt = zeiger.get(e.pointerId);
+  if (alt && spiel.liftZug && spiel.liftZug.id === e.pointerId) {
+    zeiger.set(e.pointerId, { ...alt, x: p.x, y: p.y });
+    if (Math.hypot(p.x - spiel.liftZug.start.x, p.y - spiel.liftZug.start.y) > 10) zieht = true;
+    spiel.zeiger = ansicht.zuWelt(p.x, p.y);
+    berechneVorschau();
+    return;
+  }
+  if (spiel.liftZug && zeiger.size > 1) spiel.liftZug = null;
   if (alt && spiel.strich && spiel.strich.id === e.pointerId) {
     zeiger.set(e.pointerId, { ...alt, x: p.x, y: p.y });
     zieht = true;
@@ -597,12 +620,36 @@ function pointerEnde(e) {
     zeigeInfo();
     return;
   }
+  if (spiel?.liftZug && spiel.liftZug.id === e.pointerId) {
+    const p = lokal(e);
+    spiel.liftZug = null;
+    klang.punkt();
+    if (zieht) spiel.punkte = [spiel.punkte[0], ansicht.zuWelt(p.x, p.y)];
+    berechneVorschau();
+    zeigeInfo();
+    return;
+  }
   if (!spiel || !war || zieht || zeiger.size > 0) return;
   const p = lokal(e);
+  // Doppelt tippen zoomt heran
+  const jetzt = performance.now();
+  const letzter = pointerEnde.letzterTipp;
+  pointerEnde.letzterTipp = { zeit: jetzt, x: p.x, y: p.y };
+  if (spiel.werkzeug === 'ansehen' && letzter && jetzt - letzter.zeit < 320 && Math.hypot(p.x - letzter.x, p.y - letzter.y) < 30) {
+    pointerEnde.letzterTipp = null;
+    ansicht.zoomeWeich(2.2, p.x, p.y);
+    return;
+  }
   klick(ansicht.zuWelt(p.x, p.y), p);
 }
 karte.addEventListener('pointerup', pointerEnde);
-karte.addEventListener('pointercancel', (e) => zeiger.delete(e.pointerId));
+karte.addEventListener('pointercancel', (e) => {
+  zeiger.delete(e.pointerId);
+  if (spiel) {
+    spiel.strich = null;
+    spiel.liftZug = null;
+  }
+});
 karte.addEventListener('pointerleave', () => {
   if (spiel) {
     spiel.zeiger = null;
@@ -616,7 +663,9 @@ karte.addEventListener(
     const p = lokal(e);
     // Gleichmäßig und fein: Trackpads liefern viele kleine Schritte, Mausräder wenige große.
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
-    const faktor = Math.exp(Math.max(-0.25, Math.min(0.25, -dy * 0.0011)));
+    // Zwei-Finger-Zoom auf dem Trackpad kommt als Mausrad mit Strg und braucht mehr Wirkung
+    const staerke = e.ctrlKey ? 0.008 : 0.0015;
+    const faktor = Math.exp(Math.max(-0.3, Math.min(0.3, -dy * staerke)));
     ansicht.zoomeWeich(faktor, p.x, p.y);
   },
   { passive: false },
@@ -624,6 +673,18 @@ karte.addEventListener(
 
 window.addEventListener('keydown', (e) => {
   if (!spiel || !$('spiel').classList.contains('aktiv') || e.target.matches('input') || document.querySelector('dialog[open]')) return;
+  const mitte = () => [karte.clientWidth / 2, karte.clientHeight / 2];
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    return rueckgaengig();
+  }
+  if (e.key === '+' || e.key === '=') return ansicht.zoomeWeich(1.35, ...mitte());
+  if (e.key === '-' || e.key === '_') return ansicht.zoomeWeich(1 / 1.35, ...mitte());
+  const pfeile = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+  if (pfeile) {
+    e.preventDefault();
+    return ansicht.verschiebe(...pfeile);
+  }
   if (e.key === 'Escape') waehleWerkzeug('ansehen');
   else if (e.key === 'Enter') aktion('bauen');
   else if (e.key === 'Backspace') aktion('punkt-zurueck');
@@ -662,6 +723,7 @@ function klick(p, bild) {
     return;
   }
   if (w === 'eingang') {
+    merkeVorher();
     const r = setzeEingang(state, gel, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
     effektBeiWelt(p);
@@ -671,6 +733,7 @@ function klick(p, bild) {
     return;
   }
   if (GEBAEUDE_WERKZEUGE.includes(w)) {
+    merkeVorher();
     const r = baueGebaeude(state, w, p);
     if (!r.ok) return meldung(r.fehler, 'fehler');
     ansicht.ploppe(`g${r.gebaeude.id}`);
@@ -700,23 +763,82 @@ function berechneVorschau() {
     if (s.knoten !== null) spiel.einrasten = s;
   }
   if (istLiftWerkzeug(w) && pts.length === 2) spiel.vorschau = { art: 'lift', ...liftVorschau(state, gel, w, pts[0], pts[1]) };
-  else if (w === 'piste' && spiel.strich && pts.length >= 2) spiel.vorschau = { art: 'piste', punkte: pts, schwierigkeit: 'blau', fehler: null, zeichnet: true };
-  else if (w === 'piste' && pts.length >= 2) spiel.vorschau = { art: 'piste', ...pistenVorschau(state, gel, pts) };
+  else if (w === 'piste' && spiel.strich && pts.length >= 2) spiel.vorschau = { art: 'piste', punkte: pts, schwierigkeit: 'blau', fehler: null, zeichnet: true, abschnitte: pistenAbschnitte(gel, pts) };
+  else if (w === 'piste' && pts.length >= 2) {
+    const v = pistenVorschau(state, gel, pts);
+    spiel.vorschau = { art: 'piste', ...v, abschnitte: v.punkte ? pistenAbschnitte(gel, v.punkte) : null };
+  }
   else if (w === 'piste' && pts.length === 1) spiel.vorschau = { art: 'piste', punkte: pts, schwierigkeit: 'blau', fehler: null };
   else spiel.vorschau = null;
 }
 
+/** Vor einer Bauaktion den Stand merken, damit sie rückgängig gemacht werden kann. */
+function merkeVorher() {
+  spiel.vorher = serialisiere(spiel.state);
+}
+
+function rueckgaengig() {
+  if (!spiel?.rueck.length) return meldung('Nichts zum Rückgängigmachen.');
+  const neu = deserialisiere(spiel.rueck.pop());
+  neu.preis = spiel.state.preis;
+  spiel.state = neu;
+  if (spiel.tag) aktualisiereNetz(neu, spiel.tag);
+  spiel.auswahl = null;
+  spiel.punkte = [];
+  berechneVorschau();
+  speichereSpiel(true);
+  klang.abriss();
+  meldung('Rückgängig gemacht.', 'ok');
+  aktualisiereRueck();
+  zeigeInfo();
+}
+
+function aktualisiereRueck() {
+  $('rueckgaengig').disabled = !spiel?.rueck.length;
+}
+
+$('rueckgaengig').addEventListener('click', rueckgaengig);
+
 function nachBau(text) {
   const { state } = spiel;
+  if (spiel.vorher) {
+    spiel.rueck.push(spiel.vorher);
+    if (spiel.rueck.length > 30) spiel.rueck.shift();
+    spiel.vorher = null;
+    aktualisiereRueck();
+  }
+  if (navigator.vibrate) navigator.vibrate(12);
   if (spiel.tag) aktualisiereNetz(state, spiel.tag);
   spiel.punkte = [];
   berechneVorschau();
-  speicher.speichere(state);
+  speichereSpiel(true);
   meldung(text, 'ok');
   pruefeFortschritt();
   zeigeInfo();
   pulsiere('geld-box');
 }
+
+/** Spielstand samt laufendem Tag sichern; ein kleines Häkchen zeigt, dass es geklappt hat. */
+function speichereSpiel(still = false) {
+  if (!spiel) return;
+  spiel.state.zuletzt = Date.now();
+  const ok = speicher.speichere(spiel.state, spiel.tag);
+  if (!ok) {
+    if (!speichereSpiel.gewarnt) meldung('Speichern ist fehlgeschlagen. Exportiere den Spielstand im Menü.', 'fehler');
+    speichereSpiel.gewarnt = true;
+    return;
+  }
+  const el = $('gespeichert');
+  el.classList.remove('sichtbar');
+  void el.offsetWidth;
+  el.classList.add('sichtbar');
+  if (!still) meldung('Gespeichert.', 'ok');
+}
+setInterval(() => speichereSpiel(true), 20000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') speichereSpiel(true);
+});
+window.addEventListener('pagehide', () => speichereSpiel(true));
 
 function pulsiere(id) {
   const el = $(id);
@@ -728,6 +850,7 @@ function pulsiere(id) {
 function aktion(name) {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
+  if (name === 'bauen' || name === 'abreissen' || name === 'aufruesten') merkeVorher();
   if (name === 'bauen') {
     if (istLiftWerkzeug(w) && spiel.punkte.length === 2) {
       const r = baueLift(state, gel, w, spiel.punkte[0], spiel.punkte[1]);
@@ -772,7 +895,7 @@ function aktion(name) {
     const neu = prompt('Neuer Name:', ding?.name);
     if (ding && neu && neu.trim()) {
       ding.name = neu.trim().slice(0, 30);
-      speicher.speichere(state);
+      speichereSpiel(true);
       zeigeInfo();
     }
   } else if (name === 'hinfliegen' && spiel.auswahl) {
@@ -1067,7 +1190,7 @@ $('bank').addEventListener('click', (e) => {
   if (!r.ok) return meldung(r.fehler, 'fehler');
   klang.kasse();
   pulsiere('geld-box');
-  speicher.speichere(spiel.state);
+  speichereSpiel(true);
   pruefeFortschritt();
   zeigeBank();
 });
@@ -1157,11 +1280,21 @@ function tagesende() {
   const { state, tag } = spiel;
   const { bericht, saisonEnde } = beendeTag(state, tag);
   spiel.tag = null;
+  spiel.rueck = [];
+  aktualisiereRueck();
   state.zuletzt = Date.now();
-  speicher.speichere(state);
+  speichereSpiel(true);
   klang.tagesende();
   const gewinn = bericht.einnahmen - bericht.kosten.summe;
   const w = WETTER[bericht.wetter];
+  if (optionen.kurzbericht && !saisonEnde) {
+    // Kurz einblenden und direkt weiterspielen
+    meldung(`Tag ${bericht.tag}: ${istSandbox(state) ? '' : `${gewinn >= 0 ? '+' : ''}${kurzEuro(gewinn)} · `}${bericht.gaeste} Gäste`, 'ok');
+    spiel.tag = starteTag(state);
+    zeigeInfo();
+    pruefeFortschritt();
+    return;
+  }
   const zeile = (name, wert, klasse = '') => (wert ? `<dt>${name}</dt><dd class="${klasse}">${euro(wert)}</dd>` : '');
   zeigeDialog('bericht', `
     <h2>Tag ${bericht.tag}</h2>
@@ -1208,9 +1341,10 @@ $('menue').addEventListener('click', () => {
   $('opt-licht').checked = optionen.tageslicht;
   $('opt-wetter').checked = optionen.wetter;
   $('opt-linien').checked = optionen.hoehenlinien;
+  $('opt-kurz').checked = optionen.kurzbericht;
   zeigeDialog('menue-dialog');
 });
-for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien']]) {
+for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien'], ['opt-kurz', 'kurzbericht']]) {
   $(id).addEventListener('change', () => {
     optionen[key] = $(id).checked;
     zeichner.optionen[key] = optionen[key];
@@ -1222,9 +1356,26 @@ $('opt-ton').addEventListener('change', () => setzeTon($('opt-ton').checked));
 $('m-schliessen').addEventListener('click', () => $('menue-dialog').close());
 $('m-speichern').addEventListener('click', () => {
   spiel.state.zuletzt = Date.now();
-  speicher.speichere(spiel.state);
+  speichereSpiel(true);
   $('menue-dialog').close();
   meldung('Gespeichert.', 'ok');
+});
+$('m-export').addEventListener('click', () => {
+  speichereSpiel(true);
+  speicher.exportiere(spiel.state);
+});
+$('import-knopf').addEventListener('click', () => $('import-datei').click());
+$('import-datei').addEventListener('change', async () => {
+  const datei = $('import-datei').files[0];
+  $('import-datei').value = '';
+  if (!datei) return;
+  try {
+    const state = await speicher.importiere(datei);
+    meldung(`„${state.name}“ importiert.`, 'ok');
+    zeigeStart();
+  } catch (err) {
+    meldung(err.message, 'fehler');
+  }
 });
 $('m-hilfe').addEventListener('click', () => {
   $('menue-dialog').close();
@@ -1232,7 +1383,7 @@ $('m-hilfe').addEventListener('click', () => {
 });
 $('m-uebersicht').addEventListener('click', () => {
   spiel.state.zuletzt = Date.now();
-  speicher.speichere(spiel.state);
+  speichereSpiel(true);
   $('menue-dialog').close();
   spiel = null;
   $('tutorial').hidden = true;
@@ -1242,12 +1393,12 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-schliessen]');
   if (b) b.closest('dialog')?.close();
 });
-window.addEventListener('beforeunload', () => {
-  if (spiel) {
-    spiel.state.zuletzt = Date.now();
-    speicher.speichere(spiel.state);
-  }
-});
+window.addEventListener('beforeunload', () => speichereSpiel(true));
+
+// Als App installierbar und offline nutzbar (nur über HTTPS, nicht lokal)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 
 // Testhilfe für Browser-Tests: Zugriff auf den Spielzustand.
 window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht };

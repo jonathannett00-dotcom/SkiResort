@@ -25,3 +25,4 @@ SkiResort: Skigebiet-Aufbauspiel im Browser auf echtem Gelände (Höhendaten aus
 - Keine Abhängigkeiten ohne Rückfrage.
 - Datenquellen (Höhendaten, Nominatim) in der Oberfläche und im README nennen.
 - Gestaltung: Farben nur aus der Palette in `style.css` (Tinte, Grau, Weiß/Glas, Gold als Akzent) plus die Pistenfarben. Neue Symbole in `symbole.js` ergänzen statt Emojis zu verwenden.
+- Mobil/PWA: `public/manifest.webmanifest`, `public/sw.js` (neue Dateien in `public/js/` dort eintragen, ein Test prüft das), Symbole in `public/icons/`. Laufender Tag wird über `tagZuDaten`/`tagAusDaten` (sim.js) mitgespeichert.

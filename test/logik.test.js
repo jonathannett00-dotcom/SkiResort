@@ -309,3 +309,24 @@ test('Freihand-Strich wird geglättet und vereinfacht', async () => {
   assert.ok(Math.hypot(p.at(-1).x - 500, p.at(-1).y - 500) < 3);
   assert.ok(p.some((q) => Math.hypot(q.x - 500, q.y) < 10), 'Knick bleibt erhalten');
 });
+
+test('Laufender Tag lässt sich speichern und genau gleich fortsetzen', async () => {
+  const { tagZuDaten, tagAusDaten } = await import('../public/js/sim.js');
+  const { serialisiere, deserialisiere } = await import('../public/js/game.js');
+  const a = aufgebautesGebiet().s;
+  const ta = starteTag(a);
+  for (let i = 0; i < 400; i++) schritt(a, ta, 20); // bis etwa 10:40 Uhr
+  // Spielstand und Tag wie beim Speichern durch JSON schicken
+  const b = deserialisiere(serialisiere(a));
+  const tb = tagAusDaten(b, JSON.parse(JSON.stringify(tagZuDaten(ta))));
+  assert.equal(tb.gaeste.length, ta.gaeste.length);
+  simuliereRest(a, ta);
+  simuliereRest(b, tb);
+  assert.deepEqual(beendeTag(b, tb).bericht, beendeTag(a, ta).bericht);
+});
+
+test('Service Worker kennt alle Spieldateien', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  for (const f of readdirSync(new URL('../public/js/', import.meta.url))) assert.ok(sw.includes(`'js/${f}'`), `js/${f} fehlt in sw.js`);
+});

@@ -387,6 +387,8 @@ export class Zeichner {
       const v = ui.vorschau;
       if (v.art === 'lift' && v.tal) {
         this.zeichneLift(v.tal, v.berg, v.fehler ? '#c4453f' : '#1c2436', false, true);
+      } else if (v.art === 'piste' && v.abschnitte?.length) {
+        for (const t of v.abschnitte) this.zeichnePiste(t.punkte, t.art === 'bergauf' ? '#c4453f' : SCHWIERIGKEITEN[t.art].farbe, false, true);
       } else if (v.art === 'piste' && v.punkte?.length) {
         const farbe = v.fehler ? '#c4453f' : SCHWIERIGKEITEN[v.schwierigkeit].farbe;
         this.zeichnePiste(v.punkte, farbe, false, true);
