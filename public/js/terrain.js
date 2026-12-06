@@ -9,7 +9,7 @@ export const SCHWIERIGKEITEN = {
   schwarz: { name: 'Schwarz (schwer)', farbe: '#1b1b1b', maxGefaelle: 70 },
 };
 export const MAX_PISTEN_GEFAELLE = 80; // steiler ist keine Piste mehr
-export const MAX_ANSTIEG = 12; // so viele Meter darf eine Piste insgesamt bergauf führen
+export const MAX_ANSTIEG = 20; // so viele Meter darf eine Piste am Stück bergauf führen (geglättet)
 
 /**
  * Baut ein Gelände aus einer Höhenfunktion hoehe(lon, lat).
@@ -96,22 +96,53 @@ export function abtasten(punkte, schritt = 10) {
  * Analysiert eine gezeichnete Piste: Länge, Höhenmeter, Gefälle und Schwierigkeit.
  * fehler ist ein deutscher Text, wenn die Piste so nicht gebaut werden kann.
  */
-export function analysierePiste(gel, punkte) {
+/**
+ * Höhenprofil entlang einer Linie: alle 10 m eine Probe, Höhen über etwa 50 m geglättet
+ * (Messrauschen der Höhendaten), dazu das Gefälle jeder Probe in Fahrtrichtung über 30 m.
+ * Die Querneigung des Hangs zählt nur bei sehr steilen Flanken etwas mit:
+ * Eine Piste darf schräg durch einen steilen Hang führen, dafür wird sie planiert.
+ */
+export function pistenProfil(gel, punkte) {
   const proben = abtasten(punkte, 10);
-  let laenge = 0;
-  let anstieg = 0;
+  const roh = proben.map((p) => hoeheBei(gel, p.x, p.y));
+  const hs = roh.map((_, k) => {
+    let summe = 0;
+    let n = 0;
+    for (let i = Math.max(0, k - 2); i <= Math.min(roh.length - 1, k + 2); i++) {
+      summe += roh[i];
+      n++;
+    }
+    return summe / n;
+  });
+  const strecke = [0];
+  for (let k = 1; k < proben.length; k++) strecke.push(strecke[k - 1] + Math.hypot(proben[k].x - proben[k - 1].x, proben[k].y - proben[k - 1].y));
   const gefaelle = [];
+  const steigung = [];
   for (let k = 1; k < proben.length; k++) {
-    const d = Math.hypot(proben[k].x - proben[k - 1].x, proben[k].y - proben[k - 1].y);
-    if (d < 1e-6) continue;
-    const h0 = hoeheBei(gel, proben[k - 1].x, proben[k - 1].y);
-    const h1 = hoeheBei(gel, proben[k].x, proben[k].y);
-    laenge += d;
-    if (h1 > h0) anstieg += h1 - h0;
-    // Quer zum Hang zählt die Hangneigung mit: Pisten werden planiert, aber nicht beliebig.
-    const laengs = (Math.max(0, h0 - h1) / d) * 100;
+    const a = Math.max(0, k - 3);
+    const d = strecke[k] - strecke[a];
+    if (d < 1e-6) {
+      gefaelle.push(0);
+      steigung.push(0);
+      continue;
+    }
+    const laengs = ((hs[a] - hs[k]) / d) * 100;
     const quer = neigungBei(gel, proben[k].x, proben[k].y);
-    gefaelle.push(Math.max(laengs, quer * 0.55));
+    gefaelle.push(Math.max(0, laengs) + Math.max(0, quer - 70) * 0.2);
+    steigung.push(-laengs);
+  }
+  return { proben, hs, strecke, gefaelle, steigung };
+}
+
+export function analysierePiste(gel, punkte) {
+  const { hs, strecke, gefaelle } = pistenProfil(gel, punkte);
+  const laenge = strecke.at(-1) || 0;
+  // Größter zusammenhängender Anstieg: vom tiefsten Punkt davor bis hierher
+  let anstieg = 0;
+  let tiefster = Infinity;
+  for (const h of hs) {
+    tiefster = Math.min(tiefster, h);
+    anstieg = Math.max(anstieg, h - tiefster);
   }
   const start = punkte.length ? hoeheBei(gel, punkte[0].x, punkte[0].y) : 0;
   const ende = punkte.length ? hoeheBei(gel, punkte.at(-1).x, punkte.at(-1).y) : 0;
@@ -126,8 +157,8 @@ export function analysierePiste(gel, punkte) {
 
   let fehler = null;
   if (punkte.length < 2 || laenge < 100) fehler = 'Die Piste ist zu kurz (mindestens 100 m).';
-  else if (ende >= start - 20) fehler = 'Eine Piste muss bergab führen.';
-  else if (anstieg > MAX_ANSTIEG) fehler = `Die Piste führt ${Math.round(anstieg)} m bergauf. Erlaubt sind höchstens ${MAX_ANSTIEG} m.`;
+  else if (ende >= start - 10) fehler = 'Eine Piste muss bergab führen: Das Ziel liegt nicht tiefer als der Start.';
+  else if (anstieg > MAX_ANSTIEG) fehler = `Die Piste führt an einer Stelle ${Math.round(anstieg)} m bergauf. Erlaubt sind höchstens ${MAX_ANSTIEG} m.`;
   else if (p90 > MAX_PISTEN_GEFAELLE) fehler = `Zu steil für eine Piste (${Math.round(p90)} % Gefälle).`;
 
   return {
@@ -232,26 +263,18 @@ export function glaetteStrich(punkte, toleranz = 6) {
  * Teilstücke einer Pistenlinie mit ihrer örtlichen Schwierigkeit, für die Live-Färbung beim Zeichnen.
  * art ist 'blau', 'rot', 'schwarz' oder 'bergauf'.
  */
-export function pistenAbschnitte(gel, punkte, schritt = 15) {
-  const proben = abtasten(punkte, schritt);
+export function pistenAbschnitte(gel, punkte) {
+  const { proben, gefaelle, steigung } = pistenProfil(gel, punkte);
   const teile = [];
   for (let k = 1; k < proben.length; k++) {
-    const a = proben[k - 1];
-    const b = proben[k];
-    const d = Math.hypot(b.x - a.x, b.y - a.y);
-    if (d < 1e-6) continue;
-    const h0 = hoeheBei(gel, a.x, a.y);
-    const h1 = hoeheBei(gel, b.x, b.y);
-    const laengs = ((h0 - h1) / d) * 100;
-    const quer = neigungBei(gel, b.x, b.y) * 0.55;
-    const g = Math.max(laengs, quer);
+    const g = gefaelle[k - 1];
     let art = 'blau';
-    if (laengs < -8) art = 'bergauf';
+    if (steigung[k - 1] > 6) art = 'bergauf';
     else if (g > SCHWIERIGKEITEN.rot.maxGefaelle) art = 'schwarz';
     else if (g > SCHWIERIGKEITEN.blau.maxGefaelle) art = 'rot';
     const letztes = teile.at(-1);
-    if (letztes && letztes.art === art) letztes.punkte.push(b);
-    else teile.push({ art, punkte: [a, b] });
+    if (letztes && letztes.art === art) letztes.punkte.push(proben[k]);
+    else teile.push({ art, punkte: [proben[k - 1], proben[k]] });
   }
   return teile;
 }

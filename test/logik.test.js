@@ -330,3 +330,25 @@ test('Service Worker kennt alle Spieldateien', async () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   for (const f of readdirSync(new URL('../public/js/', import.meta.url))) assert.ok(sw.includes(`'js/${f}'`), `js/${f} fehlt in sw.js`);
 });
+
+test('Schräg durch einen steilen Hang wird die Piste leicht, nicht schwarz', () => {
+  // 60 % Hang, Piste quert ihn flach: etwa 17 % Gefälle in Fahrtrichtung
+  const quer = [{ x: 200, y: 400 }, { x: 1800, y: 900 }];
+  const a = analysierePiste(hang(60), quer);
+  assert.equal(a.fehler, null);
+  assert.equal(a.schwierigkeit, 'blau');
+});
+
+test('Messrauschen im flachen Gelände zählt nicht als Anstieg', () => {
+  const n = 65;
+  const groesse = 2000;
+  const zelle = groesse / (n - 1);
+  const hoehen = new Float32Array(n * n);
+  let z = 7;
+  const zufall = () => ((z = (z * 16807) % 2147483647) / 2147483647 - 0.5) * 6; // ±3 m Rauschen
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hoehen[j * n + i] = 1500 - (j * zelle * 6) / 100 + zufall();
+  const gel = gelaendeAusHoehen({ groesse, n, hoehen });
+  const a = analysierePiste(gel, [{ x: 1000, y: 100 }, { x: 1000, y: 1800 }]);
+  assert.equal(a.fehler, null, a.fehler);
+  assert.equal(a.schwierigkeit, 'blau');
+});
