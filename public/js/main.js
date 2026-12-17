@@ -22,7 +22,7 @@ import { erstelleFahrmodus, zeitText } from './fahrmodus.js';
 
 const $ = (id) => document.getElementById(id);
 /** Sichtbar im Menü, damit man prüfen kann, ob die neue Version geladen ist. */
-const VERSION_TEXT = 'Version 0.8 · Selbst fahren';
+const VERSION_TEXT = 'Version 0.9 · Mehr Natur, feines Gelände, neue Fahrsteuerung';
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
 
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
@@ -1389,6 +1389,7 @@ $('menue').addEventListener('click', () => {
   $('opt-wetter').checked = optionen.wetter;
   $('opt-linien').checked = optionen.hoehenlinien;
   $('opt-kurz').checked = optionen.kurzbericht;
+  $('opt-stick').checked = localStorage.getItem('skiresort:steuerung') === 'stick';
   zeigeDialog('menue-dialog');
 });
 for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien'], ['opt-kurz', 'kurzbericht']]) {
@@ -1399,6 +1400,7 @@ for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'],
     speichereOptionen();
   });
 }
+$('opt-stick').addEventListener('change', () => localStorage.setItem('skiresort:steuerung', $('opt-stick').checked ? 'stick' : 'seiten'));
 $('opt-ton').addEventListener('change', () => setzeTon($('opt-ton').checked));
 $('m-schliessen').addEventListener('click', () => $('menue-dialog').close());
 $('m-speichern').addEventListener('click', () => {

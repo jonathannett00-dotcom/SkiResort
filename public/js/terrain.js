@@ -55,6 +55,24 @@ export function hoeheBei(gel, x, y) {
   return a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty;
 }
 
+/**
+ * Höhe mit stetiger Steigung (Catmull-Rom, bikubisch): keine Knicke an den Rasterkanten.
+ * Geht genau durch die Messpunkte. Für Nahansicht und Fahrphysik.
+ */
+export function hoeheGlatt(gel, x, y) {
+  const { n, zelle, hoehen } = gel;
+  const fx = Math.min(n - 1, Math.max(0, x / zelle));
+  const fy = Math.min(n - 1, Math.max(0, y / zelle));
+  const i = Math.min(n - 2, Math.floor(fx));
+  const j = Math.min(n - 2, Math.floor(fy));
+  const tx = fx - i;
+  const ty = fy - j;
+  const h = (a, b) => hoehen[Math.min(n - 1, Math.max(0, b)) * n + Math.min(n - 1, Math.max(0, a))];
+  const kurve = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const zeile = (b) => kurve(h(i - 1, b), h(i, b), h(i + 1, b), h(i + 2, b), tx);
+  return kurve(zeile(j - 1), zeile(j), zeile(j + 1), zeile(j + 2), ty);
+}
+
 /** Hangneigung in Prozent an einem Punkt. */
 export function neigungBei(gel, x, y) {
   const d = gel.zelle;

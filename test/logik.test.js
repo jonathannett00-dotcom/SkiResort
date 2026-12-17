@@ -352,3 +352,18 @@ test('Messrauschen im flachen Gelände zählt nicht als Anstieg', () => {
   assert.equal(a.fehler, null, a.fehler);
   assert.equal(a.schwierigkeit, 'blau');
 });
+
+test('Glatte Höhe geht durch die Messpunkte und hat keine Knicke', async () => {
+  const { hoeheGlatt } = await import('../public/js/terrain.js');
+  const n = 33;
+  const hoehen = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hoehen[j * n + i] = 1000 + Math.sin(i * 0.4) * 30 + j * 5;
+  const gel = gelaendeAusHoehen({ groesse: 3200, n, hoehen });
+  assert.ok(Math.abs(hoeheGlatt(gel, 10 * gel.zelle, 7 * gel.zelle) - hoehen[7 * n + 10]) < 1e-3);
+  // Steigung links und rechts einer Rasterkante fast gleich (bilinear hätte hier einen Sprung)
+  const x = 10 * gel.zelle;
+  const d = 0.5;
+  const links = (hoeheGlatt(gel, x, 500) - hoeheGlatt(gel, x - d, 500)) / d;
+  const rechts = (hoeheGlatt(gel, x + d, 500) - hoeheGlatt(gel, x, 500)) / d;
+  assert.ok(Math.abs(links - rechts) < 0.01, `${links} / ${rechts}`);
+});

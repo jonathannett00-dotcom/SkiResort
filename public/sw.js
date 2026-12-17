@@ -2,7 +2,7 @@
 // Spieldateien: erst Netz (immer die neueste Version), sonst Zwischenspeicher.
 // Höhenkacheln: erst Zwischenspeicher, sonst Netz.
 
-const APP = 'skiresort-app-v2';
+const APP = 'skiresort-app-v3';
 const KACHELN = 'skiresort-kacheln-v1';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',

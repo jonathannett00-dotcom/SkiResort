@@ -51,4 +51,6 @@ Online-Version öffnen und in Safari über „Teilen“ → „Zum Home-Bildschi
 Jede Piste lässt sich selbst hinunterfahren: Piste antippen und „Selbst fahren“ wählen oder den Skifahrer-Knopf in der Werkzeugleiste. Die Physik rechnet mit Hangabtrieb, Schneereibung, Luftwiderstand (aufrecht oder in der Hocke), Kantengriff beim Carven, Rutschen und Pflugbremse, Tiefschnee neben der Piste, Sprüngen über Kuppen sowie Stürzen bei harten Landungen und an Bäumen. Die Zeit wird gemessen, jede Piste merkt sich ihre Bestzeit.
 
 - Tastatur: ← → oder A D lenken, ↑ W Hocke, ↓ S bremsen, Leertaste Sprung, R neu starten, Esc beenden.
-- Touch: Daumen auf den Bildschirm und ziehen (links/rechts lenken, nach oben Hocke, nach unten bremsen), zweiter Finger springt.
+- Touch: linke oder rechte Bildschirmhälfte halten zum Lenken, beide Seiten bremsen, nach oben wischen springt; wer loslässt, geht in die Hocke. Im Menü lässt sich auf einen Daumen-Joystick umstellen.
+
+Um den Fahrer herum wird das Gelände fein aufgelöst (4-m-Raster mit Buckeln im freien Gelände, präparierte Pisten). Wälder aus Fichten und Tannen mit Stamm, junge Bäume am Waldrand, einzelne Bäume über der Baumgrenze und Felsbrocken; an Bäumen und Felsen kann man stürzen.

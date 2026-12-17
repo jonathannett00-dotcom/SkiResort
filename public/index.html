@@ -162,7 +162,8 @@
 
     <!-- Selbst fahren -->
     <div id="fahr-hud" class="fahr-hud" hidden>
-      <div id="fahr-steuer" class="fahr-steuer"><div class="stick" id="fahr-stick" hidden><div class="knauf" id="fahr-knauf"></div></div></div>
+      <div id="fahr-steuer" class="fahr-steuer"><div class="stick" id="fahr-stick" hidden><div class="knauf" id="fahr-knauf"></div></div>
+        <div class="fahr-seite links" id="fahr-links"></div><div class="fahr-seite rechts" id="fahr-rechts"></div></div>
       <div class="fahr-oben glas">
         <span class="fahr-piste"><span class="punkt" id="fahr-farbe"></span><b id="fahr-name"></b><small id="fahr-best"></small></span>
         <span class="fahr-zeit" id="fahr-zeit">0:00,0</span>
@@ -205,6 +206,7 @@
       <label><span>Wetter</span><input type="checkbox" id="opt-wetter" class="kippschalter"></label>
       <label><span>Höhenlinien</span><input type="checkbox" id="opt-linien" class="kippschalter"></label>
       <label><span>Tagesbericht nur kurz</span><input type="checkbox" id="opt-kurz" class="kippschalter"></label>
+      <label><span>Fahren: Daumen-Joystick statt Seiten</span><input type="checkbox" id="opt-stick" class="kippschalter"></label>
     </div>
     <div class="menue-liste">
       <button id="bank-knopf"><i data-symbol="bank"></i>Bank</button>

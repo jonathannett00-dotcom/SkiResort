@@ -24,7 +24,7 @@ export const FAHR_WERTE = {
   kantenGriff: 1.05, // maximale Querbeschleunigung in g beim Carven
   kantenGriffTiefschnee: 0.6,
   radiusMin: 9, // engster Kurvenradius in Metern
-  bremsReibung: 0.55,
+  bremsReibung: 0.8,
   sprungTempo: 3.2,
   harteLandung: 11, // m/s senkrecht zur Oberfläche
   baumTempo: 6, // ab diesem Tempo ist ein Baum ein Sturz

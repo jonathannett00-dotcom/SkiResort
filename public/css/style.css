@@ -429,3 +429,9 @@ body.fahrmodus #spiel .ticker, body.fahrmodus #spiel .hud-rechts, body.fahrmodus
   .fahr-tempo b { font-size: 2.8rem; }
   .fahr-hilfe { bottom: calc(env(safe-area-inset-bottom) + 90px); max-width: 90vw; border-radius: 18px; }
 }
+
+.fahr-seite { position: absolute; bottom: 0; width: 50%; height: 38%; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
+.fahr-seite.links { left: 0; background: radial-gradient(ellipse at 0% 100%, rgba(255, 255, 255, 0.45), transparent 70%); }
+.fahr-seite.rechts { right: 0; background: radial-gradient(ellipse at 100% 100%, rgba(255, 255, 255, 0.45), transparent 70%); }
+.fahr-seite.an { opacity: 1; }
+body.fahrmodus .karten-rahmen { background: linear-gradient(180deg, #7fa6d6 0%, #b9d0ec 38%, #dfe9f6 62%, #eef3fa 100%); }

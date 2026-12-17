@@ -25,24 +25,19 @@ export function erstelleFahrmodus(u) {
   let lauf = null;
   const tasten = new Set();
   const stick = { id: null, x0: 0, y0: 0, dx: 0, dy: 0 };
+  // Seiten-Steuerung: linke oder rechte Bildschirmhälfte halten, beide zum Bremsen, nach oben wischen zum Springen
+  const finger = new Map();
+  let lenkWert = 0;
+  let geradeaus = 0;
   let sprungWunsch = false;
+  const steuerArt = () => localStorage.getItem('skiresort:steuerung') || 'seiten';
 
   function gelaende(state, a) {
     const g = a.gel.groesse;
-    // Pistenfläche als Zellen von 10 m: alles bis 21 m neben der Mittellinie
-    const Z = 10;
-    const zellen = new Set();
-    for (const p of state.pisten) {
-      for (const q of abtasten(p.punkte, 6)) {
-        const cx = Math.floor(q.x / Z);
-        const cy = Math.floor(q.y / Z);
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.hypot(dx, dy) * Z <= 21) zellen.add((cx + dx) * 100003 + cy + dy);
-      }
-    }
     return {
-      hoehe: (x, y) => a.netzHoehe(x, y),
+      hoehe: (x, y) => a.detailHoehe(x, y),
       imGebiet: (x, y) => x > 3 && y > 3 && x < g - 3 && y < g - 3,
-      aufPiste: (x, y) => zellen.has(Math.floor(x / Z) * 100003 + Math.floor(y / Z)),
+      aufPiste: (x, y) => a.aufPiste(x, y),
       baum: (x, y) => a.baumBei(x, y),
     };
   }
@@ -72,13 +67,17 @@ export function erstelleFahrmodus(u) {
     $('fahr-farbe').style.background = SCHWIERIGKEITEN[piste.schwierigkeit].farbe;
     $('fahr-best').textContent = piste.bestzeit ? `Bestzeit ${zeitText(piste.bestzeit)}` : 'Noch keine Bestzeit';
     $('fahr-hilfe').innerHTML = BERUEHRUNG
-      ? 'Daumen ziehen: <b>links/rechts</b> lenken, <b>nach oben</b> Hocke, <b>nach unten</b> bremsen. Zweiter Finger: <b>Sprung</b>.'
-      : '<b>← →</b> oder <b>A D</b> lenken · <b>↑ W</b> Hocke · <b>↓ S</b> bremsen · <b>Leertaste</b> Sprung · <b>R</b> neu · <b>Esc</b> beenden';
+      ? (steuerArt() === 'seiten'
+        ? '<b>Links oder rechts halten</b> zum Lenken · <b>beide Seiten</b> bremsen · <b>nach oben wischen</b> springen · loslassen: Hocke'
+        : 'Daumen ziehen: <b>links/rechts</b> lenken, <b>nach oben</b> Hocke, <b>nach unten</b> bremsen. Zweiter Finger: <b>Sprung</b>.')
+      : '<b>← →</b> oder <b>A D</b> lenken · <b>↑ W</b> Hocke · <b>↓ S</b> bremsen · <b>Leertaste</b> Sprung · Maus: Bildschirmhälfte halten · <b>R</b> neu · <b>Esc</b> beenden';
     $('fahr-hilfe').classList.remove('weg');
     clearTimeout(starte.hilfeTimer);
     starte.hilfeTimer = setTimeout(() => $('fahr-hilfe').classList.add('weg'), 7000);
     klang.start();
     tasten.clear();
+    finger.clear();
+    lenkWert = 0;
     stick.id = null;
     zeigeStick(false);
   }
@@ -97,7 +96,7 @@ export function erstelleFahrmodus(u) {
     u.beimEnde();
   }
 
-  function eingabe() {
+  function eingabe(dt = 0.016) {
     let lenken = 0;
     if (tasten.has('arrowleft') || tasten.has('a')) lenken -= 1;
     if (tasten.has('arrowright') || tasten.has('d')) lenken += 1;
@@ -108,9 +107,30 @@ export function erstelleFahrmodus(u) {
       if (stick.dy < -28) hocke = true;
       if (stick.dy > 18) bremse = Math.max(bremse, Math.min(1, (stick.dy - 18) / 45));
     }
+    // Seiten-Steuerung
+    let seiten = 0;
+    let links = false;
+    let rechts = false;
+    for (const fi of finger.values()) {
+      if (fi.seite < 0) links = true;
+      else rechts = true;
+    }
+    if (links && rechts) bremse = 1;
+    else if (links) seiten = -1;
+    else if (rechts) seiten = 1;
+    lenken += seiten;
+    $('fahr-links').classList.toggle('an', links);
+    $('fahr-rechts').classList.toggle('an', rechts);
+    // Weiches Einlenken statt Sprung von 0 auf voll
+    const ziel = Math.max(-1, Math.min(1, lenken));
+    lenkWert += (ziel - lenkWert) * Math.min(1, dt * 9);
+    if (Math.abs(ziel) < 0.01 && Math.abs(lenkWert) < 0.02) lenkWert = 0;
+    // Bei Touch: wer nichts drückt, geht nach kurzer Geradeausfahrt in die Hocke
+    geradeaus = !lenken && !bremse ? geradeaus + dt : 0;
+    if (BERUEHRUNG && steuerArt() === 'seiten' && geradeaus > 0.6) hocke = true;
     const sprung = tasten.has(' ') || sprungWunsch;
     sprungWunsch = false;
-    return { lenken: Math.max(-1, Math.min(1, lenken)), hocke, bremse, sprung };
+    return { lenken: lenkWert, hocke, bremse, sprung };
   }
 
   /** Jedes Bild: Physik, Kamera, Anzeige, Töne. */
@@ -118,7 +138,7 @@ export function erstelleFahrmodus(u) {
     if (!lauf) return;
     const a = u.ansicht3d();
     const f = lauf.fahrer;
-    const e = eingabe();
+    const e = eingabe(dt);
     if (lauf.countdown > 0) {
       lauf.countdown -= dt;
       $('fahr-zeit').textContent = lauf.countdown > 0.9 ? '3' : lauf.countdown > 0.45 ? '2' : lauf.countdown > 0 ? '1' : 'Los!';
@@ -218,6 +238,15 @@ export function erstelleFahrmodus(u) {
   const feld = $('fahr-steuer');
   feld.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (steuerArt() === 'seiten' || e.pointerType === 'mouse') {
+      finger.set(e.pointerId, { seite: e.clientX < window.innerWidth / 2 ? -1 : 1, y0: e.clientY, t0: performance.now() });
+      try {
+        feld.setPointerCapture(e.pointerId);
+      } catch {
+        // ohne geht es auch
+      }
+      return;
+    }
     if (stick.id !== null) {
       // Zweiter Finger: springen
       sprungWunsch = true;
@@ -236,6 +265,15 @@ export function erstelleFahrmodus(u) {
     zeigeStick(true, e.clientX, e.clientY);
   });
   feld.addEventListener('pointermove', (e) => {
+    const fi = finger.get(e.pointerId);
+    if (fi) {
+      // Nach oben wischen: Sprung
+      if (fi.y0 - e.clientY > 60 && performance.now() - fi.t0 < 450 && !fi.gesprungen) {
+        fi.gesprungen = true;
+        sprungWunsch = true;
+      }
+      return;
+    }
     if (e.pointerId !== stick.id) return;
     stick.dx = e.clientX - stick.x0;
     stick.dy = e.clientY - stick.y0;
@@ -245,6 +283,7 @@ export function erstelleFahrmodus(u) {
     $('fahr-knauf').style.transform = `translate(${stick.dx * f}px, ${stick.dy * f}px)`;
   });
   const loslassen = (e) => {
+    finger.delete(e.pointerId);
     if (e.pointerId !== stick.id) return;
     stick.id = null;
     stick.dx = 0;
