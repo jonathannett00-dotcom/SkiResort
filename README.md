@@ -18,6 +18,8 @@ Baue dein eigenes Skigebiet auf **echtem Gelände**, an jedem Ort der Welt. Komp
 5. **Wirtschaft:** Ticketpreis, Betriebskosten, Kredit mit Zinsen, Ertrag während der Abwesenheit.
 6. **Ziele:** Erfolge, Stufen, Szenario-Sterne.
 
+**Licht:** Echte Sonnenschatten (Schattenkarte) von Bäumen, Felsen, Anlagen und Hängen, bläuliche Schattenseiten; im Menü abschaltbar.
+
 **Ansicht:** Ein Regler wechselt stufenlos zwischen flacher Karte von oben (mit Höhenlinien und Höhenangaben) und 3D-Diorama mit freier Kamera, Iso-Ansicht und Tilt-Shift. Pisten werden mit Finger oder Maus freihändig gezogen.
 
 **Spielgefühl:** Tag-Nacht-Licht, Schneefall und Sturm, Kamera mit Easing, Aufploppen neuer Anlagen, Staubwolken, Konfetti, fliegende Geldbeträge, umlaufende Kabinen, Töne (Web Audio), Tooltips, Tutorial, Bottom Sheet auf dem Handy.

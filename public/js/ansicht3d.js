@@ -55,11 +55,29 @@ function hexZuRgb(hex) {
 // ---------- Shader ----------
 const VS_LICHT = `
 attribute vec3 aPos; attribute vec3 aNormale; attribute vec3 aFarbe; attribute float aFels;
-uniform mat4 uMVP; uniform vec3 uAuge;
-varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels;
+uniform mat4 uMVP; uniform vec3 uAuge; uniform mat4 uSchattenMVP;
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels; varying vec4 vSchatten;
 void main() {
   gl_Position = uMVP * vec4(aPos, 1.0);
   vFarbe = aFarbe; vNormale = aNormale; vAbstand = length(aPos - uAuge); vWelt = aPos; vFels = aFels;
+  vSchatten = uSchattenMVP * vec4(aPos, 1.0);
+}`;
+// Schattenkarte: Tiefe aus Sicht der Sonne, in RGBA gepackt (läuft ohne Erweiterungen)
+const VS_TIEFE = `
+attribute vec3 aPos; uniform mat4 uMVP; varying vec3 vWelt;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); vWelt = aPos; }`;
+const FS_TIEFE = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec3 vWelt; uniform vec4 uLoch;
+void main() {
+  if (uLoch.w > 0.5 && abs(vWelt.x - uLoch.x) < uLoch.z && abs(vWelt.z - uLoch.y) < uLoch.z) discard;
+  vec4 e = fract(gl_FragCoord.z * vec4(1.0, 255.0, 65025.0, 16581375.0));
+  e -= e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+  gl_FragColor = e;
 }`;
 // Gelände: Schnee mit feiner Struktur, Fels an steilen Stellen mit Schichtung, Himmelslicht von oben.
 const FS_LICHT = `
@@ -68,13 +86,30 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels;
+varying vec3 vFarbe; varying vec3 vNormale; varying float vAbstand; varying vec3 vWelt; varying float vFels; varying vec4 vSchatten;
+uniform sampler2D uSchattenKarte; uniform float uSchattenAn; uniform vec2 uSchattenPixel;
 uniform vec3 uLicht; uniform vec3 uLichtFarbe; uniform vec3 uUmgebung; uniform vec3 uNebel; uniform float uNebelDichte;
 uniform vec4 uLoch;
 float zz(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float rausch(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(zz(i), zz(i + vec2(1.0, 0.0)), f.x), mix(zz(i + vec2(0.0, 1.0)), zz(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float entpacke(vec4 c) { return dot(c, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0)); }
+// Wie viel Sonne kommt an? 3 × 3 Proben für weiche Kanten.
+float sonne(vec3 n) {
+  if (uSchattenAn < 0.5) return 1.0;
+  vec3 p = vSchatten.xyz / vSchatten.w * 0.5 + 0.5;
+  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  float bias = 0.0008 + 0.0025 * (1.0 - clamp(dot(n, uLicht), 0.0, 1.0));
+  float s = 0.0;
+  for (int i = -1; i <= 1; i++) {
+    for (int j = -1; j <= 1; j++) {
+      float t = entpacke(texture2D(uSchattenKarte, p.xy + vec2(float(i), float(j)) * uSchattenPixel));
+      s += p.z - bias > t ? 0.0 : 1.0;
+    }
+  }
+  return s / 9.0;
 }
 void main() {
   // Im Fahrmodus zeichnet ein feineres Nahfeld das Gelände um den Fahrer
@@ -91,7 +126,7 @@ void main() {
     float s0 = rausch(q2);
     rx += (rausch(q2 + vec2(0.35, 0.0)) - s0) * 0.4;
     rz += (rausch(q2 + vec2(0.0, 0.35)) - s0) * 0.4;
-    n = normalize(n + vec3(rx, 0.0, rz) * 0.95 * nah);
+    n = normalize(n + vec3(rx, 0.0, rz) * 0.75 * nah);
   }
   vec3 farbe = vFarbe;
   if (vFels > 0.01) {
@@ -105,7 +140,7 @@ void main() {
   farbe *= 0.965 + 0.05 * rausch(vWelt.xz / 4.0);
   float d = max(dot(n, uLicht), 0.0);
   float himmel = 0.55 + 0.45 * n.y;
-  vec3 licht = uUmgebung * himmel + uLichtFarbe * d;
+  vec3 licht = uUmgebung * himmel + uLichtFarbe * d * sonne(n);
   // Schnee glitzert leicht im Gegenlicht
   float glanz = pow(max(dot(reflect(-uLicht, n), vec3(0.0, 1.0, 0.0)), 0.0), 24.0) * 0.06 * (1.0 - vFels);
   vec3 c = farbe * licht + glanz;
@@ -234,6 +269,7 @@ export class Ansicht3D {
     this.licht = programm(gl, VS_LICHT, FS_LICHT);
     this.einfach = programm(gl, VS_EINFACH, FS_EINFACH);
     this.tilt = programm(gl, VS_BILD, FS_TILT);
+    this.tiefenProgramm = programm(gl, VS_TIEFE, FS_TIEFE);
     this.gelaendeNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3], ['aFels', 1]]);
     this.anlagenNetz = new Netz(gl, [['aPos', 3], ['aNormale', 3], ['aFarbe', 3]]);
     this.linienNetz = new Netz(gl, [['aPos', 3], ['aFarbe', 3], ['aGroesse', 1]]);
@@ -251,7 +287,7 @@ export class Ansicht3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bildNetz);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.effekte = new Effekte();
-    this.optionen = { tiltShift: false, tageslicht: true, wetter: true, hoehenlinien: true };
+    this.optionen = { tiltShift: false, tageslicht: true, wetter: true, hoehenlinien: true, schatten: true };
     // 0 = flache Karte von oben, 1 = volles 3D; alles dazwischen ist möglich.
     this.mischung = 1;
     this.kamera = { x: 0, z: 0, gier: 0.6, neigung: 0.6, abstand: 3000, ortho: false };
@@ -424,7 +460,7 @@ export class Ansicht3D {
    */
   detailHoehe(x, y) {
     const basis = hoeheGlatt(this.gel, x, y);
-    const buckel = (wertRauschen(x / 26, y / 26) - 0.5) * 2.6 + (wertRauschen(x / 9 + 17, y / 9 + 5) - 0.5) * 0.9 + (wertRauschen(x / 3.5 + 3, y / 3.5 + 11) - 0.5) * 0.25;
+    const buckel = (wertRauschen(x / 26, y / 26) - 0.5) * 2.6 + (wertRauschen(x / 9 + 17, y / 9 + 5) - 0.5) * 0.9;
     return basis + buckel * (1 - this.pistenAnteil(x, y) * 0.9);
   }
 
@@ -434,8 +470,9 @@ export class Ansicht3D {
     const S = 4;
     const halb = ((N - 1) * S) / 2;
     const g = this.gel.groesse;
-    const x0 = Math.max(0, Math.min(g - 2 * halb, mx - halb));
-    const y0 = Math.max(0, Math.min(g - 2 * halb, my - halb));
+    // Auf das 4-m-Raster ausgerichtet: Beim Nachführen bleibt die Oberfläche exakt gleich
+    const x0 = Math.round(Math.max(0, Math.min(g - 2 * halb, mx - halb)) / S) * S;
+    const y0 = Math.round(Math.max(0, Math.min(g - 2 * halb, my - halb)) / S) * S;
     const min = this.gel.min;
     const h = new Float32Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = this.detailHoehe(x0 + i * S, y0 + j * S) - min;
@@ -497,7 +534,36 @@ export class Ansicht3D {
       schuerze(N - 1, k, N - 1, k + 1);
     }
     this.nahNetz.setze(daten.subarray(0, o));
-    this.nah = { mx: x0 + halb, my: y0 + halb, halb };
+    this.nah = { mx: x0 + halb, my: y0 + halb, halb, x0, y0, N, S, h };
+  }
+
+  /**
+   * Boden genau so, wie er gezeichnet ist: im Nahfeld die Dreiecke des 4-m-Rasters
+   * (gleiche Aufteilung wie beim Zeichnen), sonst die Detailhöhe. Für Physik und Figur.
+   */
+  bodenHoehe(x, y) {
+    const n = this.nah;
+    if (n) {
+      const fx = (x - n.x0) / n.S;
+      const fy = (y - n.y0) / n.S;
+      if (fx >= 0 && fy >= 0 && fx < n.N - 1 && fy < n.N - 1) {
+        const i = Math.floor(fx);
+        const j = Math.floor(fy);
+        const tx = fx - i;
+        const ty = fy - j;
+        const h = (a, b) => n.h[b * n.N + a];
+        const wert = tx + ty <= 1
+          ? h(i, j) + tx * (h(i + 1, j) - h(i, j)) + ty * (h(i, j + 1) - h(i, j))
+          : h(i + 1, j + 1) + (1 - tx) * (h(i, j + 1) - h(i + 1, j + 1)) + (1 - ty) * (h(i + 1, j) - h(i + 1, j + 1));
+        return wert + this.gel.min;
+      }
+    }
+    return this.detailHoehe(x, y);
+  }
+
+  /** Nahfeld vorab um einen Punkt bauen (z. B. am Start einer Fahrt). */
+  sichereNahfeld(x, y) {
+    if (!this.nah || Math.max(Math.abs(x - this.nah.mx), Math.abs(y - this.nah.my)) > this.nah.halb * 0.45) this.baueNahfeld(x, y);
   }
 
   /** Steht an dieser Stelle ein Baumstamm oder ein Felsbrocken? */
@@ -825,8 +891,12 @@ export class Ansicht3D {
         if (i <= stuetzen) quader(this.zu3dRoh(q, 0), 0.45, hoch, 0.45, [0.55, 0.57, 0.6]);
         vorher = oben;
       }
-      quader(this.zu3dRoh(a, 0), 9, 8, 9, [0.93, 0.94, 0.97], farbe);
-      quader(this.zu3dRoh(b, 0), 9, 8, 9, [0.93, 0.94, 0.97], farbe);
+      // Stationen stehen neben der Lifttrasse, damit Pistenstarts frei bleiben
+      const lx = (b.x - a.x) / (len || 1);
+      const ly = (b.y - a.y) / (len || 1);
+      const seitlich = (p, r) => ({ x: p.x - ly * 15 + lx * r, y: p.y + lx * 15 + ly * r });
+      quader(this.zu3dRoh(seitlich(a, -6), 0), 6, 6, 6, [0.93, 0.94, 0.97], farbe);
+      quader(this.zu3dRoh(seitlich(b, 6), 0), 6, 6, 6, [0.93, 0.94, 0.97], farbe);
     }
     // Gebäude
     const proKnoten = new Map();
@@ -974,8 +1044,18 @@ export class Ansicht3D {
     // Schräg von oben mit viel Blick auf den Hang voraus
     const ziel = [p[0] + dir[0] * 7, p[1] + 0.4, p[2] + dir[2] * 7];
     const auge = [p[0] - dir[0] * vk.abstand, p[1] + 4.2 + vk.abstand * 0.32, p[2] - dir[2] * vk.abstand];
-    const boden = this.detailHoehe(auge[0] + g / 2, auge[2] + g / 2) - this.gel.min + 2;
+    const boden = this.bodenHoehe(auge[0] + g / 2, auge[2] + g / 2) - this.gel.min + 2;
     if (auge[1] < boden) auge[1] = boden;
+    // Verdeckt eine Kuppe den Fahrer, hebt sich die Kamera (weich, siehe animiere)
+    let anheben = 0;
+    const kopf = [p[0], p[1] + 1.2, p[2]];
+    for (const t of [0.3, 0.55, 0.8]) {
+      const q = v3.add(auge, v3.mul(v3.sub(kopf, auge), t));
+      const b = this.bodenHoehe(q[0] + g / 2, q[2] + g / 2) - this.gel.min + 0.8;
+      if (q[1] < b) anheben = Math.max(anheben, (b - q[1]) / (1 - t));
+    }
+    vk.anhebenZiel = Math.min(25, anheben);
+    auge[1] += vk.anheben || 0;
     const ansicht = blickAuf(auge, ziel, [0, 1, 0]);
     const aspekt = w / h;
     const fov = 0.95 + Math.min(0.3, f.tempo / 100);
@@ -993,7 +1073,7 @@ export class Ansicht3D {
     const daten = [];
     const basis = [f.x - g / 2, f.z - this.gel.min, f.y - g / 2];
     // Ski liegen auf dem Hang: Richtung und Seite folgen der Oberfläche
-    const H = (x, y) => this.detailHoehe(x, y);
+    const H = (x, y) => this.bodenHoehe(x, y);
     const c = Math.cos(f.richtung);
     const sn = Math.sin(f.richtung);
     const hVor = (H(f.x + c, f.y + sn) - H(f.x - c, f.y - sn)) / 2;
@@ -1152,6 +1232,7 @@ export class Ansicht3D {
       const d = Math.atan2(Math.sin(this.fahrer.blick - vk.richtung), Math.cos(this.fahrer.blick - vk.richtung));
       vk.richtung += d * Math.min(1, dt * 3.5);
       vk.abstand += (8.5 + Math.min(6, this.fahrer.tempo * 0.13) - vk.abstand) * Math.min(1, dt * 2);
+      vk.anheben = (vk.anheben || 0) + ((vk.anhebenZiel || 0) - (vk.anheben || 0)) * Math.min(1, dt * 5);
     }
     this.effekte.aktualisiere(dt);
     if (this.flug) {
@@ -1204,16 +1285,28 @@ export class Ansicht3D {
 
     // Licht nach Tageszeit: Sonne wandert von Osten nach Westen
     const anteil = tag && this.optionen.tageslicht ? tag.zeit / TAG_DAUER : 0.45;
-    const azimut = -Math.PI * 0.5 + anteil * Math.PI;
-    const hoehe = Math.sin(Math.max(0.08, Math.min(1, 0.2 + Math.sin(anteil * Math.PI) * 0.9))) * 0.9;
+    // Die Sonne steht nie ganz tief, sonst liegt der halbe Berg im Schatten; die Lichtfarbe folgt weiter der Uhrzeit
+    const sonnenStand = this.fahrer ? Math.max(0.3, Math.min(0.68, anteil)) : Math.max(0.25, Math.min(0.75, anteil));
+    const azimut = -Math.PI * 0.5 + sonnenStand * Math.PI;
+    const hoehe = Math.sin(Math.max(0.08, Math.min(1, 0.2 + Math.sin(sonnenStand * Math.PI) * 0.9))) * 0.9;
     const licht = v3.norm([Math.sin(azimut), hoehe, -Math.cos(azimut) * 0.6]);
     const abend = Math.max(0, (anteil - 0.7) / 0.3);
     const morgen = Math.max(0, 1 - anteil / 0.15);
-    const lichtFarbe = [0.5 + abend * 0.1, 0.49 - abend * 0.12, 0.46 - abend * 0.22 + morgen * 0.04];
+    const mitSchatten = this.optionen.schatten !== false;
+    const lichtFarbe = mitSchatten
+      ? [0.56 + abend * 0.12, 0.53 - abend * 0.12, 0.47 - abend * 0.22 + morgen * 0.05]
+      : [0.5 + abend * 0.1, 0.49 - abend * 0.12, 0.46 - abend * 0.22 + morgen * 0.04];
     const sturm = state.wetter === 'sturm' && this.optionen.wetter;
     const himmel = sturm ? [0.82, 0.85, 0.9] : [0.86 + abend * 0.08, 0.9 - abend * 0.05 - morgen * 0.03, 0.98 - abend * 0.12];
-    const umgebung = [0.66 + abend * 0.04, 0.69, 0.76 - abend * 0.08];
+    const umgebung = mitSchatten ? [0.56 + abend * 0.04, 0.62, 0.76 - abend * 0.08] : [0.66 + abend * 0.04, 0.69, 0.76 - abend * 0.08];
     this.himmel = himmel;
+
+    // Nahfeld und Fahrer zuerst, damit sie auch Schatten werfen
+    if (this.fahrer) {
+      this.sichereNahfeld(this.fahrer.x, this.fahrer.y);
+      this.baueFahrerNetz();
+    }
+    const schattenMVP = mitSchatten ? this.schattenPass(licht) : null;
 
     const mitTilt = this.optionen.tiltShift && !this.fahrer;
     if (mitTilt) this.bereiteZiel(gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -1229,7 +1322,7 @@ export class Ansicht3D {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);
-    this.schattenNetz.zeichne(S, gl.TRIANGLES);
+    if (!this.fahrer) this.schattenNetz.zeichne(S, gl.TRIANGLES);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -1249,9 +1342,15 @@ export class Ansicht3D {
     } else {
       gl.uniform1f(L.uni.uNebelDichte, (sturm ? 1.6 : 0.55) / (this.gel.groesse * 2.2));
     }
-    // Nahfeld um den Fahrer
-    if (this.fahrer && (!this.nah || Math.max(Math.abs(this.fahrer.x - this.nah.mx), Math.abs(this.fahrer.y - this.nah.my)) > this.nah.halb * 0.45)) {
-      this.baueNahfeld(this.fahrer.x, this.fahrer.y);
+    gl.uniform1f(L.uni.uSchattenAn, schattenMVP ? 1 : 0);
+    if (schattenMVP) {
+      gl.uniformMatrix4fv(L.uni.uSchattenMVP, false, schattenMVP);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.schattenTextur);
+      gl.uniform1i(L.uni.uSchattenKarte, 1);
+      gl.uniform2f(L.uni.uSchattenPixel, 1 / this.schattenGroesse, 1 / this.schattenGroesse);
+    } else {
+      gl.uniformMatrix4fv(L.uni.uSchattenMVP, false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     }
     const mitNah = this.fahrer && this.nah;
     if (mitNah) gl.uniform4f(L.uni.uLoch, this.nah.mx - this.gel.groesse / 2, this.nah.my - this.gel.groesse / 2, this.nah.halb - 6, 1);
@@ -1264,7 +1363,6 @@ export class Ansicht3D {
     gl.polygonOffset(0, 0);
     this.baumNetz.zeichne(L, gl.TRIANGLES);
     if (this.fahrer) {
-      this.baueFahrerNetz();
       this.fahrerNetz.zeichne(L, gl.TRIANGLES);
       this.gaesteNetz.zeichne(L, gl.TRIANGLES);
     }
@@ -1364,6 +1462,88 @@ export class Ansicht3D {
 
     if (mitTilt) this.tiltPass(dpr);
     this.zeichneOverlay(state, tag, ui, dpr, w, h, anteil);
+  }
+
+  /**
+   * Schattenkarte rendern: Tiefe aus Sicht der Sonne über einem Ausschnitt um den Fahrer
+   * bzw. um den Kamerapunkt. Liefert die Matrix für den Lichtpass.
+   */
+  schattenPass(licht) {
+    const gl = this.gl;
+    const N = BERUEHRUNG ? 1024 : 2048;
+    if (!this.schattenFbo || this.schattenGroesse !== N) {
+      this.schattenGroesse = N;
+      this.schattenFbo = gl.createFramebuffer();
+      this.schattenTextur = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.schattenTextur);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const tiefe = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, tiefe);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, N, N);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.schattenFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.schattenTextur, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, tiefe);
+    }
+    const g = this.gel.groesse;
+    const hs = this.hoehenSkala;
+    let mitte;
+    let halb;
+    if (this.fahrer) {
+      mitte = [this.fahrer.x - g / 2, (this.fahrer.z - this.gel.min) * hs, this.fahrer.y - g / 2];
+      halb = 170;
+    } else {
+      const k = this.kamera;
+      mitte = [k.x, this.hoehe3d(k.x + g / 2, k.z + g / 2), k.z];
+      halb = Math.max(350, Math.min(g * 0.75, (k.ortho ? k.abstand : k.abstand) * 0.85));
+    }
+    // Auf Texel ausrichten, damit Schattenkanten beim Bewegen nicht flimmern
+    const L = licht[1] > 0.05 ? licht : v3.norm([licht[0], 0.05, licht[2]]);
+    const xAchse = v3.norm(v3.cross([0, 0, 1], L));
+    const yAchse = v3.cross(L, xAchse);
+    const texel = (2 * halb) / N;
+    const px = v3.dot(mitte, xAchse);
+    const py = v3.dot(mitte, yAchse);
+    mitte = v3.sub(mitte, v3.add(v3.mul(xAchse, px - Math.round(px / texel) * texel), v3.mul(yAchse, py - Math.round(py / texel) * texel)));
+    const weite = Math.max(halb * 4, (this.gel.max - this.gel.min) * 2 + 400);
+    // In der Übersicht nur neu zeichnen, wenn sich Kamera, Sonne oder Anlagen merklich ändern
+    const schluessel = [Math.round(mitte[0] / (texel * 6)), Math.round(mitte[2] / (texel * 6)), Math.round(halb / 20), Math.round(L[0] * 400), Math.round(L[1] * 400), Math.round(L[2] * 400), this.anlagenSchluessel, hs.toFixed(3)].join('|');
+    if (!this.fahrer && schluessel === this.schattenSchluessel && this.schattenMatrix) return this.schattenMatrix;
+    this.schattenSchluessel = this.fahrer ? null : schluessel;
+    const auge = v3.add(mitte, v3.mul(L, weite));
+    const ansicht = blickAuf(auge, mitte, [0, 0, 1]);
+    const proj = ortho(-halb, halb, -halb, halb, 1, weite * 2);
+    const stauchung = [1, 0, 0, 0, 0, hs, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const mvp = mal(mal(proj, ansicht), stauchung);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.schattenFbo);
+    gl.viewport(0, 0, N, N);
+    gl.clearColor(1, 1, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(2, 4);
+    const T = this.tiefenProgramm;
+    gl.useProgram(T.p);
+    gl.uniformMatrix4fv(T.uni.uMVP, false, mvp);
+    const mitNah = this.fahrer && this.nah;
+    if (mitNah) gl.uniform4f(T.uni.uLoch, this.nah.mx - g / 2, this.nah.my - g / 2, this.nah.halb - 6, 1);
+    else gl.uniform4f(T.uni.uLoch, 0, 0, 0, 0);
+    this.gelaendeNetz.zeichne(T, gl.TRIANGLES);
+    gl.uniform4f(T.uni.uLoch, 0, 0, 0, 0);
+    if (mitNah) this.nahNetz.zeichne(T, gl.TRIANGLES);
+    this.anlagenNetz.zeichne(T, gl.TRIANGLES);
+    this.baumNetz.zeichne(T, gl.TRIANGLES);
+    if (this.fahrer) {
+      this.fahrerNetz.zeichne(T, gl.TRIANGLES);
+      this.gaesteNetz.zeichne(T, gl.TRIANGLES);
+    }
+    gl.polygonOffset(0, 0);
+    this.schattenMatrix = mvp;
+    return mvp;
   }
 
   bereiteZiel(w, h) {

@@ -35,7 +35,7 @@ export function erstelleFahrmodus(u) {
   function gelaende(state, a) {
     const g = a.gel.groesse;
     return {
-      hoehe: (x, y) => a.detailHoehe(x, y),
+      hoehe: (x, y) => a.bodenHoehe(x, y),
       imGebiet: (x, y) => x > 3 && y > 3 && x < g - 3 && y < g - 3,
       aufPiste: (x, y) => a.aufPiste(x, y),
       baum: (x, y) => a.baumBei(x, y),
@@ -54,13 +54,14 @@ export function erstelleFahrmodus(u) {
     const spiel = u.spiel();
     if (!a || !spiel) return;
     const { start, richtung } = startPunkt(piste);
+    a.setzeFahrer(null);
+    a.setzeMischung(1);
+    a.sichereNahfeld(start.x, start.y);
     const fahrer = new Fahrer(gelaende(spiel.state, a), start, richtung);
     lauf = {
-      piste, fahrer, zeit: 0, countdown: 1.4, fertig: false, mischungVorher: a.mischung,
+      piste, fahrer, zeit: 0, countdown: 1.4, fertig: false, mischungVorher: lauf?.mischungVorher ?? a.mischung,
       ziel: piste.punkte.at(-1), weg: 0, letzteLuft: 0,
     };
-    a.setzeMischung(1);
-    a.setzeFahrer(null);
     document.body.classList.add('fahrmodus');
     $('fahr-hud').hidden = false;
     $('fahr-name').textContent = piste.name;

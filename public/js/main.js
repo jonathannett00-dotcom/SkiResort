@@ -22,7 +22,7 @@ import { erstelleFahrmodus, zeitText } from './fahrmodus.js';
 
 const $ = (id) => document.getElementById(id);
 /** Sichtbar im Menü, damit man prüfen kann, ob die neue Version geladen ist. */
-const VERSION_TEXT = 'Version 0.9 · Mehr Natur, feines Gelände, neue Fahrsteuerung';
+const VERSION_TEXT = 'Version 0.9.1 · Sonnenschatten, Fahrer steht auf dem Boden';
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
 
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
@@ -59,7 +59,7 @@ function zeigeDialog(id, html) {
 
 const OPTIONEN_KEY = 'skiresort:optionen';
 const BERUEHRUNG = matchMedia('(pointer: coarse)').matches;
-const optionen = { tiltShift: !BERUEHRUNG, tageslicht: true, wetter: true, hoehenlinien: true, kurzbericht: false, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
+const optionen = { tiltShift: !BERUEHRUNG, tageslicht: true, wetter: true, hoehenlinien: true, kurzbericht: false, schatten: true, ...JSON.parse(localStorage.getItem(OPTIONEN_KEY) || '{}') };
 
 function speichereOptionen() {
   localStorage.setItem(OPTIONEN_KEY, JSON.stringify(optionen));
@@ -1389,10 +1389,11 @@ $('menue').addEventListener('click', () => {
   $('opt-wetter').checked = optionen.wetter;
   $('opt-linien').checked = optionen.hoehenlinien;
   $('opt-kurz').checked = optionen.kurzbericht;
+  $('opt-schatten').checked = optionen.schatten;
   $('opt-stick').checked = localStorage.getItem('skiresort:steuerung') === 'stick';
   zeigeDialog('menue-dialog');
 });
-for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien'], ['opt-kurz', 'kurzbericht']]) {
+for (const [id, key] of [['opt-tilt', 'tiltShift'], ['opt-licht', 'tageslicht'], ['opt-wetter', 'wetter'], ['opt-linien', 'hoehenlinien'], ['opt-kurz', 'kurzbericht'], ['opt-schatten', 'schatten']]) {
   $(id).addEventListener('change', () => {
     optionen[key] = $(id).checked;
     zeichner.optionen[key] = optionen[key];
