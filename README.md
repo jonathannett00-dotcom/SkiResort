@@ -45,3 +45,10 @@ Online-Version öffnen und in Safari über „Teilen“ → „Zum Home-Bildschi
 **Speichern:** Das Spiel speichert automatisch alle 20 Sekunden, beim Wechseln der App und beim Schließen, samt laufendem Skitag. Im Menü lässt sich ein Spielstand als Datei exportieren und auf der Startseite wieder laden, etwa für ein anderes Gerät.
 
 **Bedienung:** Ein Finger verschiebt, zwei Finger zoomen und drehen, doppelt tippen zoomt heran. Lifte von der Tal- zur Bergstation ziehen, Pisten hangabwärts zeichnen (die Linie färbt sich live nach dem Gefälle). Rückgängig über den Pfeil in der Steuerleiste oder Strg+Z.
+
+## Selbst fahren
+
+Jede Piste lässt sich selbst hinunterfahren: Piste antippen und „Selbst fahren“ wählen oder den Skifahrer-Knopf in der Werkzeugleiste. Die Physik rechnet mit Hangabtrieb, Schneereibung, Luftwiderstand (aufrecht oder in der Hocke), Kantengriff beim Carven, Rutschen und Pflugbremse, Tiefschnee neben der Piste, Sprüngen über Kuppen sowie Stürzen bei harten Landungen und an Bäumen. Die Zeit wird gemessen, jede Piste merkt sich ihre Bestzeit.
+
+- Tastatur: ← → oder A D lenken, ↑ W Hocke, ↓ S bremsen, Leertaste Sprung, R neu starten, Esc beenden.
+- Touch: Daumen auf den Bildschirm und ziehen (links/rechts lenken, nach oben Hocke, nach unten bremsen), zweiter Finger springt.

@@ -2,13 +2,14 @@
 // Spieldateien: erst Netz (immer die neueste Version), sonst Zwischenspeicher.
 // Höhenkacheln: erst Zwischenspeicher, sonst Netz.
 
-const APP = 'skiresort-app-v1';
+const APP = 'skiresort-app-v2';
 const KACHELN = 'skiresort-kacheln-v1';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'js/main.js', 'js/game.js', 'js/sim.js', 'js/terrain.js', 'js/geo.js', 'js/rng.js', 'js/kacheln.js', 'js/auswahl.js',
   'js/render.js', 'js/ansicht3d.js', 'js/effekte.js', 'js/ton.js', 'js/ziele.js', 'js/speicher.js', 'js/gipfel.js', 'js/symbole.js',
+  'js/fahren.js', 'js/fahrmodus.js',
 ];
 
 self.addEventListener('install', (e) => {

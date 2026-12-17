@@ -395,3 +395,37 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .griff { display: block; }
   .auswahl-panel { top: auto; bottom: calc(env(safe-area-inset-bottom) + 12px); left: 12px; width: calc(100vw - 24px); max-height: 52vh; }
 }
+
+/* ---------- Selbst fahren ---------- */
+body.fahrmodus #spiel .werkzeuge, body.fahrmodus #spiel .ausklapp, body.fahrmodus #spiel .steuerung, body.fahrmodus #spiel .seite,
+body.fahrmodus #spiel .ticker, body.fahrmodus #spiel .hud-rechts, body.fahrmodus #spiel .hud-links, body.fahrmodus #spiel .tutorial { display: none !important; }
+.fahr-hud { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+.fahr-steuer { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+.fahr-oben {
+  position: absolute !important; top: calc(env(safe-area-inset-top) + 14px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0.9em; padding: 0.3em 0.3em 0.3em 1.1em; border-radius: 999px; pointer-events: auto; white-space: nowrap;
+}
+.fahr-piste { display: flex; align-items: baseline; gap: 0.3em; font-size: 0.9rem; }
+.fahr-piste small { color: var(--grau); margin-left: 0.4em; font-size: 0.75rem; }
+.fahr-zeit { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 1.15rem; min-width: 4.2em; text-align: center; }
+.fahr-tempo {
+  position: absolute; right: calc(env(safe-area-inset-right) + 24px); bottom: calc(env(safe-area-inset-bottom) + 24px);
+  display: flex; align-items: baseline; gap: 0.3em; color: #fff; text-shadow: 0 2px 14px rgba(28, 36, 54, 0.55);
+}
+.fahr-tempo b { font-size: 3.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; transition: color 0.3s; }
+.fahr-tempo span { font-size: 1rem; opacity: 0.9; }
+.fahr-tempo.schnell b { color: var(--gold-hell); }
+.fahr-hilfe {
+  position: absolute !important; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translateX(-50%);
+  margin: 0; padding: 0.6em 1.2em; border-radius: 999px; font-size: 0.85rem; color: var(--tinte-weich); max-width: min(640px, 70vw); text-align: center;
+  transition: opacity 0.8s;
+}
+.fahr-hilfe.weg { opacity: 0; }
+.stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.7); background: rgba(28, 36, 54, 0.12); pointer-events: none; }
+.knauf { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 4px 14px rgba(28, 36, 54, 0.3); }
+@media (max-width: 700px) {
+  .fahr-oben { gap: 0.5em; padding-left: 0.9em; }
+  .fahr-piste small { display: none; }
+  .fahr-tempo b { font-size: 2.8rem; }
+  .fahr-hilfe { bottom: calc(env(safe-area-inset-bottom) + 90px); max-width: 90vw; border-radius: 18px; }
+}

@@ -18,10 +18,11 @@ import { Effekte } from './effekte.js';
 import { klang, tonAn, setzeTon } from './ton.js';
 import * as speicher from './speicher.js';
 import { symbol, fuelleSymbole } from './symbole.js';
+import { erstelleFahrmodus, zeitText } from './fahrmodus.js';
 
 const $ = (id) => document.getElementById(id);
 /** Sichtbar im Menü, damit man prüfen kann, ob die neue Version geladen ist. */
-const VERSION_TEXT = 'Version 0.7.1 · Pisten-Schwierigkeit überarbeitet';
+const VERSION_TEXT = 'Version 0.8 · Selbst fahren';
 const SPIELSEKUNDEN_PRO_SEKUNDE = 120; // bei Tempo 1 dauert ein Tag vier Minuten
 
 const km = (m) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km`;
@@ -672,7 +673,7 @@ karte.addEventListener(
 );
 
 window.addEventListener('keydown', (e) => {
-  if (!spiel || !$('spiel').classList.contains('aktiv') || e.target.matches('input') || document.querySelector('dialog[open]')) return;
+  if (!spiel || fahrmodus.aktiv || !$('spiel').classList.contains('aktiv') || e.target.matches('input') || document.querySelector('dialog[open]')) return;
   const mitte = () => [karte.clientWidth / 2, karte.clientHeight / 2];
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
@@ -851,6 +852,7 @@ function aktion(name) {
   const { state, gel } = spiel;
   const w = spiel.werkzeug;
   if (name === 'bauen' || name === 'abreissen' || name === 'aufruesten') merkeVorher();
+  if (name === 'fahren') return starteFahrt(spiel.auswahl?.art === 'piste' ? finde(spiel.auswahl) : null);
   if (name === 'bauen') {
     if (istLiftWerkzeug(w) && spiel.punkte.length === 2) {
       const r = baueLift(state, gel, w, spiel.punkte[0], spiel.punkte[1]);
@@ -898,6 +900,8 @@ function aktion(name) {
       speichereSpiel(true);
       zeigeInfo();
     }
+  } else if (name === 'fahren' && spiel.auswahl?.art === 'piste') {
+    starteFahrt(finde(spiel.auswahl));
   } else if (name === 'hinfliegen' && spiel.auswahl) {
     const ort = ortVon(spiel.auswahl, finde(spiel.auswahl));
     if (ort) ansicht.fliegeZu(ort, Math.max(ansicht.skala, 0.6));
@@ -1101,7 +1105,8 @@ function auswahlInfo() {
     }
   } else if (a.art === 'piste') {
     html += `<p class="untertitel"><span class="punkt" style="background:${SCHWIERIGKEITEN[ding.schwierigkeit].farbe}"></span>${SCHWIERIGKEITEN[ding.schwierigkeit].name}</p>
-      ${kenn([[kurzMeter(ding.laenge), 'Länge'], [meter(ding.hoehenmeter), 'Höhe'], [euro(ding.laenge * PISTE_PFLEGE_PRO_METER), 'Pflege/Tag']])}`;
+      ${kenn([[kurzMeter(ding.laenge), 'Länge'], [meter(ding.hoehenmeter), 'Höhe'], [ding.bestzeit ? zeitText(ding.bestzeit) : '–', 'Bestzeit']])}
+      <button data-aktion="fahren" class="gross primaer">Selbst fahren</button>`;
   } else if (a.art === 'gebaeude') {
     const g = GEBAEUDE[ding.typ];
     html += `<p class="untertitel">${esc(g.name)} · ${euro(g.betrieb)} pro Tag</p>`;
@@ -1195,6 +1200,39 @@ $('bank').addEventListener('click', (e) => {
   zeigeBank();
 });
 
+// ----- Selbst fahren -----
+
+const fahrmodus = erstelleFahrmodus({
+  ansicht3d: () => ansicht3d,
+  spiel: () => spiel,
+  meldung,
+  zeigeDialog,
+  speichere: () => speichereSpiel(true),
+  beimEnde: () => {
+    setzeTempo(spiel?.vorFahrtTempo || 0);
+    zeigeInfo();
+  },
+});
+
+/** Eine Piste selbst fahren. Ohne Angabe: die ausgewählte oder die mit dem größten Höhenunterschied. */
+function starteFahrt(piste) {
+  if (!spiel) return;
+  const st = spiel.state;
+  if (!piste && spiel.auswahl?.art === 'piste') piste = finde(spiel.auswahl);
+  if (!piste) piste = [...st.pisten].sort((a, b) => b.hoehenmeter - a.hoehenmeter)[0];
+  if (!piste) return meldung('Baue zuerst eine Piste, dann kannst du sie fahren.', 'fehler');
+  if (ansicht !== ansicht3d) wechsleAnsicht(true);
+  if (!ansicht3d?.gel) return;
+  spiel.vorFahrtTempo = spiel.tempo;
+  setzeTempo(0);
+  for (const a of document.querySelectorAll('.ausklapp')) a.hidden = true;
+  fahrmodus.starte(piste);
+}
+$('fahren-knopf').addEventListener('click', () => {
+  klang.klick();
+  starteFahrt();
+});
+
 // ----- Tagesablauf -----
 
 let letzteZeit = performance.now();
@@ -1207,6 +1245,15 @@ function schleife(jetzt) {
   startAnimation(dt);
   if (!spiel || !$('spiel').classList.contains('aktiv')) return;
   const { state, tag } = spiel;
+  if (fahrmodus.aktiv) {
+    // Beim Selbstfahren läuft der Skitag in Echtzeit weiter, die Gäste fahren mit
+    if (tag && !tag.fertig && !document.querySelector('dialog[open]')) schritt(state, tag, dt);
+    if (!document.querySelector('dialog[open]')) fahrmodus.schritt(dt);
+    ansicht.animiere(dt);
+    spiel.bildDt = dt;
+    ansicht.zeichne(state, spiel.tag, spiel);
+    return;
+  }
   if (spiel.tempo > 0 && tag && !tag.fertig && !document.querySelector('dialog[open]')) {
     let rest = dt * spiel.tempo * SPIELSEKUNDEN_PRO_SEKUNDE;
     while (rest > 0) {
@@ -1401,7 +1448,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Testhilfe für Browser-Tests: Zugriff auf den Spielzustand.
-window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht };
+window.__skiresort = { get spiel() { return spiel; }, zeichner, get ansicht() { return ansicht; }, wechsleAnsicht, fahrmodus, starteFahrt };
 
 fuelleSymbole();
 $('version').textContent = VERSION_TEXT;

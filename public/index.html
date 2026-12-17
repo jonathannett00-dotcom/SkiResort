@@ -115,6 +115,7 @@
       <button data-gruppe="lift" data-tip="Lift" data-symbol="lift"></button>
       <button data-werkzeug="piste" data-tip="Piste" data-symbol="piste"></button>
       <button data-gruppe="gebaeude" data-tip="Gebäude" data-symbol="gebaeude"></button>
+      <button id="fahren-knopf" data-tip="Selbst fahren" data-symbol="skifahrer"></button>
       <span class="strich"></span>
       <button data-werkzeug="abriss" data-tip="Abreißen" data-symbol="abriss"></button>
     </nav>
@@ -157,6 +158,19 @@
       <span id="tutorial-schritt" class="leise klein"></span>
       <p id="tutorial-text"></p>
       <button id="tutorial-weg" class="text-knopf">Überspringen</button>
+    </div>
+
+    <!-- Selbst fahren -->
+    <div id="fahr-hud" class="fahr-hud" hidden>
+      <div id="fahr-steuer" class="fahr-steuer"><div class="stick" id="fahr-stick" hidden><div class="knauf" id="fahr-knauf"></div></div></div>
+      <div class="fahr-oben glas">
+        <span class="fahr-piste"><span class="punkt" id="fahr-farbe"></span><b id="fahr-name"></b><small id="fahr-best"></small></span>
+        <span class="fahr-zeit" id="fahr-zeit">0:00,0</span>
+        <button id="fahr-neu" class="rund" data-tip="Neu starten (R)" data-symbol="drehenLinks"></button>
+        <button id="fahr-ende" class="rund" data-tip="Beenden (Esc)" data-symbol="kreuz"></button>
+      </div>
+      <div class="fahr-tempo" id="fahr-tempo-box"><b id="fahr-tempo">0</b><span>km/h</span></div>
+      <p class="fahr-hilfe glas" id="fahr-hilfe"></p>
     </div>
 
     <aside class="seite glas" id="seite" hidden>
